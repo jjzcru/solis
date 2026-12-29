@@ -2,7 +2,12 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "solis_launcher.h"
 #include "solis_ui.h"
+#include "src/display/lv_display_private.h"
+
+extern const solis_app_t counter_app;
+extern const solis_app_t about_app;
 
 static uint8_t pixels[SOLIS_SCREEN_SIZE * 40 * 2];
 static uint32_t now_ms;
@@ -42,18 +47,90 @@ static void tap(int32_t x, int32_t y)
     run_ms(100);
 }
 
-static int has_label(lv_obj_t *parent, const char *text)
+static lv_obj_t *find_label(lv_obj_t *parent, const char *text)
 {
     for (uint32_t i = 0; i < lv_obj_get_child_count(parent); i++) {
         lv_obj_t *child = lv_obj_get_child(parent, (int32_t)i);
         if (lv_obj_check_type(child, &lv_label_class) && strcmp(lv_label_get_text(child), text) == 0) {
-            return 1;
+            return child;
         }
-        if (has_label(child, text)) {
-            return 1;
+        lv_obj_t *found = find_label(child, text);
+        if (found) {
+            return found;
         }
     }
-    return 0;
+    return NULL;
+}
+
+static int has_label(lv_obj_t *parent, const char *text)
+{
+    return find_label(parent, text) != NULL;
+}
+
+/* Taps the middle of the label showing `text`, like a finger would. */
+static int tap_text(const char *text)
+{
+    lv_obj_t *label = find_label(lv_screen_active(), text);
+    if (!label) {
+        return 0;
+    }
+    lv_obj_scroll_to_view_recursive(label, LV_ANIM_OFF);
+    run_ms(50); /* let the scroll snap settle */
+    lv_area_t a;
+    lv_obj_get_coords(label, &a);
+    tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2);
+    return 1;
+}
+
+/* Drags from `from` by (dx, dy) in 10 px steps, then holds still for `hold_ms`. */
+static void drag(lv_point_t from, int32_t dx, int32_t dy, uint32_t hold_ms)
+{
+    touch_point = from;
+    touch_state = LV_INDEV_STATE_PRESSED;
+    run_ms(30);
+    int32_t steps = LV_MAX(LV_ABS(dx), LV_ABS(dy)) / 10;
+    for (int32_t i = 1; i <= steps; i++) {
+        touch_point.x = from.x + dx * i / steps;
+        touch_point.y = from.y + dy * i / steps;
+        run_ms(10);
+    }
+    run_ms(hold_ms);
+    touch_state = LV_INDEV_STATE_RELEASED;
+    run_ms(50);
+}
+
+static const lv_point_t bottom_edge = {SOLIS_SCREEN_SIZE / 2, SOLIS_SCREEN_SIZE - 15};
+static const lv_point_t left_edge = {10, SOLIS_SCREEN_SIZE / 2};
+
+static void swipe_home(void) { drag(bottom_edge, 0, -120, 0); }
+static void swipe_recents(void) { drag(bottom_edge, 0, -120, 900); }
+static void swipe_back(void) { drag(left_edge, 150, 0, 0); }
+
+/* Drags the recents card titled `name` upwards. */
+static int swipe_card_up(const char *name)
+{
+    lv_obj_t *label = find_label(lv_screen_active(), name);
+    if (!label) {
+        return 0;
+    }
+    lv_area_t a;
+    lv_obj_get_coords(label, &a);
+    drag((lv_point_t){(a.x1 + a.x2) / 2, a.y2 + 80}, 0, -120, 0);
+    return 1;
+}
+
+/* Lets a screen transition finish. */
+static void settle(void) { run_ms(400); }
+
+static uint32_t screen_count(void) { return lv_display_get_default()->screen_cnt; }
+
+static uint32_t timer_count(void)
+{
+    uint32_t n = 0;
+    for (lv_timer_t *t = lv_timer_get_next(NULL); t; t = lv_timer_get_next(t)) {
+        n++;
+    }
+    return n;
 }
 
 #define CHECK(condition)                                              \
@@ -76,16 +153,139 @@ int main(void)
     lv_indev_set_read_cb(touch, read_touch);
 
     solis_ui_init();
-    run_ms(100);
+    settle();
+    const uint32_t screens_at_home = screen_count();
+    const uint32_t timers_at_home = timer_count();
+
+    /* Home lists every app. */
+    CHECK(solis_launcher_current() == NULL);
+    CHECK(has_label(lv_screen_active(), "Counter"));
+    CHECK(has_label(lv_screen_active(), "About"));
+
+    /* Tapping an icon opens the app. */
+    CHECK(tap_text("Counter"));
+    settle();
+    CHECK(solis_launcher_current() == &counter_app);
+    CHECK(has_label(lv_screen_active(), "Tap me"));
 
     const int32_t center = SOLIS_SCREEN_SIZE / 2;
-    CHECK(has_label(lv_screen_active(), "Tap me"));
-    tap(center, 30); /* above the button */
-    CHECK(has_label(lv_screen_active(), "Tap me"));
+    tap(center, center + 180); /* below both buttons */
+    CHECK(has_label(lv_screen_active(), "Taps: 0"));
     tap(center, center);
-    CHECK(has_label(lv_screen_active(), "Taps: 1"));
     tap(center, center);
     CHECK(has_label(lv_screen_active(), "Taps: 2"));
+    CHECK(tap_text("Reset"));
+    CHECK(has_label(lv_screen_active(), "Taps: 0"));
+    tap(center, center);
+    tap(center, center);
+    CHECK(has_label(lv_screen_active(), "Taps: 2"));
+    lv_obj_t *counter_screen = lv_screen_active();
+
+    /* A quick swipe up from the bottom edge goes home; the app keeps running. */
+    swipe_home();
+    settle();
+    CHECK(solis_launcher_current() == NULL);
+    CHECK(has_label(lv_screen_active(), "About"));
+    CHECK(solis_launcher_is_running(&counter_app));
+
+    /* Opening it again brings back the same screen, state and all. */
+    CHECK(tap_text("Counter"));
+    settle();
+    CHECK(lv_screen_active() == counter_screen);
+    CHECK(has_label(lv_screen_active(), "Taps: 2"));
+
+    /* Swiping right from the left edge is back, which goes home. */
+    swipe_back();
+    settle();
+    CHECK(solis_launcher_current() == NULL);
+
+    /* A swipe up that isn't from the bottom edge does nothing. */
+    CHECK(tap_text("About"));
+    settle();
+    drag((lv_point_t){center, center}, 0, -120, 0);
+    settle();
+    CHECK(solis_launcher_current() == &about_app);
+
+    /* Swipe up and hold: recents, with a card per running app, most recent first. */
+    swipe_recents();
+    settle();
+    CHECK(solis_launcher_recents_visible());
+    CHECK(solis_launcher_current() == NULL);
+    CHECK(has_label(lv_screen_active(), "About"));
+    CHECK(has_label(lv_screen_active(), "Counter"));
+
+    /* Tapping a card opens that app. */
+    CHECK(tap_text("Counter"));
+    settle();
+    CHECK(solis_launcher_current() == &counter_app);
+    CHECK(!solis_launcher_recents_visible());
+
+    /* Swiping a card up closes its app; recents stays while apps remain. */
+    swipe_recents();
+    settle();
+    CHECK(swipe_card_up("About"));
+    settle();
+    CHECK(!solis_launcher_is_running(&about_app));
+    CHECK(solis_launcher_is_running(&counter_app));
+    CHECK(solis_launcher_recents_visible());
+    CHECK(!has_label(lv_screen_active(), "About"));
+
+    /* Closing the last app leaves recents for home. */
+    CHECK(swipe_card_up("Counter"));
+    settle();
+    CHECK(!solis_launcher_is_running(&counter_app));
+    CHECK(!solis_launcher_recents_visible());
+    CHECK(has_label(lv_screen_active(), "About")); /* the home icon */
+
+    /* With nothing running, recents doesn't open. */
+    swipe_recents();
+    settle();
+    CHECK(!solis_launcher_recents_visible());
+
+    /* The trash button closes everything. */
+    CHECK(tap_text("Counter"));
+    settle();
+    swipe_home();
+    settle();
+    CHECK(tap_text("About"));
+    settle();
+    swipe_recents();
+    settle();
+    tap(center, SOLIS_SCREEN_SIZE - 48 - 28);
+    settle();
+    CHECK(!solis_launcher_is_running(&counter_app));
+    CHECK(!solis_launcher_is_running(&about_app));
+    CHECK(!solis_launcher_recents_visible());
+
+    /* Opening, backgrounding and closing every app leaks no screens or timers. */
+    for (size_t i = 0; i < 10 * solis_app_count; i++) {
+        const solis_app_t *app = solis_apps[i % solis_app_count];
+        CHECK(tap_text(app->name));
+        settle();
+        CHECK(solis_launcher_current() == app);
+        swipe_home();
+        settle();
+        solis_launcher_close(app);
+    }
+    CHECK(screen_count() == screens_at_home);
+    CHECK(timer_count() == timers_at_home);
+
+    /* Closing the app on screen goes home. */
+    solis_launcher_open(&about_app);
+    settle();
+    solis_launcher_close(&about_app);
+    settle();
+    CHECK(solis_launcher_current() == NULL);
+    CHECK(screen_count() == screens_at_home);
+
+    /* Opening during a transition is ignored rather than stacking screens. */
+    solis_launcher_open(&about_app);
+    solis_launcher_open(&counter_app);
+    settle();
+    CHECK(solis_launcher_current() == &about_app);
+    solis_launcher_close_all();
+    settle();
+    CHECK(screen_count() == screens_at_home);
 
     puts("ok");
     return 0;

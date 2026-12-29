@@ -1,4 +1,5 @@
 build/
+build-*/
 managed_components/
 sdkconfig
 sdkconfig.old
@@ -7,3 +8,4 @@ sdkconfig.old
 
 # Flash dumps can contain vendor firmware and saved Wi-Fi credentials
 *.bin
+.vscode/

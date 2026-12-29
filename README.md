@@ -2,11 +2,18 @@
 
 A tiny app launcher and apps for the [Waveshare ESP32-S3-Touch-AMOLED-1.75C](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C), built with ESP-IDF and LVGL.
 
-It is at the very start: one screen with a touch button. The launcher comes next.
+It has a launcher modelled on [ESP-Brookesia](https://github.com/espressif/esp-brookesia)'s Phone system, adapted to the round screen, and two starter apps: Counter and About.
+
+- **Home:** a status bar (Wi-Fi, clock, battery) over pages of app icons, 2 × 2 per page; swipe left and right between pages.
+- **Apps keep running** in the background when you leave them, up to four at a time.
+- **Gestures:** swipe up from the bottom edge to go home; swipe up and hold to see recent apps; swipe right from the left edge to go back.
+- **Recents:** a card per running app with a snapshot of its screen. Tap to open, swipe a card up to close it, or tap the trash button to close all.
 
 ## Layout
 
-- `ui/`: screens and app logic, shared by both builds. Hardware is reached only through `solis_platform.h`.
+- `ui/`: the launcher and apps, shared by both builds. Hardware is reached only through `solis_platform.h`.
+  - `ui/launcher/`: the launcher. `launcher.c` tracks running apps and switches screens; `launcher_home.c`, `launcher_recents.c` and `launcher_gesture.c` are the home screen, the recents screen and the edge gestures.
+  - `ui/apps/`: one folder per app, plus `apps.c`, the registry.
 - `simulator/`: runs `ui/` in a window on the Mac.
 - `firmware/`: ESP-IDF project that runs `ui/` on the board.
 
@@ -19,23 +26,42 @@ cmake -G Ninja -B build
 cmake --build build && ./build/solis_sim
 ```
 
-The mouse acts as touch. Run the tests with `ctest --test-dir build`, or save the screen with `./build/solis_sim --screenshot out.bmp`.
+The mouse acts as touch. Run the tests with `ctest --test-dir build`. Start in an app with `./build/solis_sim --app counter` (repeat `--app` to have several running, add `--recents` to open recents), and save the screen with `--screenshot out.bmp`.
 
-## Firmware
+## Adding an app
 
-Needs ESP-IDF 5.5.5 or newer (developed with 5.5.7).
+1. Create `ui/apps/<id>/<id>.c`. It exports one `const solis_app_t <id>_app` and keeps everything else `static`:
 
-```sh
-. ~/esp/esp-idf/export.sh
-cd firmware
-idf.py build
-idf.py -p /dev/cu.usbmodem* flash monitor
-```
+   ```c
+   #include "solis_app.h"
 
-Exit the monitor with `Ctrl+]`.
+   static void create(lv_obj_t *screen)
+   {
+       lv_obj_t *label = lv_label_create(screen);
+       lv_label_set_text(label, "Hello");
+       lv_obj_center(label);
+   }
 
-Flashing replaces the factory firmware. Back up the whole flash first if you want to be able to return to it:
+   const solis_app_t hello_app = {
+       .id = "hello",
+       .name = "Hello",
+       .icon = LV_SYMBOL_HOME,  /* any LV_SYMBOL_* */
+       .color = 0x30D158,
+       .create = create,
+   };
+   ```
 
-```sh
-esptool.py --chip esp32s3 -p /dev/cu.usbmodem* read_flash 0 0x2000000 factory.bin
-```
+2. Add the file to `SOLIS_UI_SRCS` in `ui/CMakeLists.txt`.
+3. Declare it with `extern` in `ui/apps/apps.c` and add it to `solis_apps[]`, in the order the launcher should show.
+
+`create` gets a black, non-scrollable screen. Keep the bottom ~40 px and the left ~28 px free of controls: those edges are for the navigation gestures.
+
+The lifecycle follows Brookesia's: going home sends an app to the background, where its screen and state are kept, until it's closed from recents (or the launcher needs room: at most `SOLIS_LAUNCHER_MAX_RUNNING` apps run at once). The optional hooks:
+
+| Hook | Called when | Use it to |
+| --- | --- | --- |
+| `destroy` | The app is closed | Delete anything LVGL won't delete with the screen: `lv_timer`s, animations on other objects, `malloc`ed memory. See `ui/apps/about/about.c` |
+| `pause` / `resume` | The app goes to the background / comes back | Stop work nobody can see, such as fast timers or sensors |
+| `back` | The back gesture | Return `true` if the app handled it (closing a sub-page); otherwise the launcher goes home |
+
+The test in `simulator/test_ui.c` opens, backgrounds and closes every app repeatedly, and fails if a screen or timer is left behind.
