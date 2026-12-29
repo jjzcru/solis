@@ -8,6 +8,9 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 find_package(SDL2 REQUIRED)
+# Pass SDL's headers with -I, not -isystem. Apple clang searches /usr/local/include
+# before any -isystem path, so a stale Intel Homebrew SDL2 there would win.
+set(CMAKE_NO_SYSTEM_FROM_IMPORTED ON)
 
 set(LV_BUILD_CONF_PATH "${CMAKE_CURRENT_SOURCE_DIR}/lv_conf.h" CACHE STRING "" FORCE)
 set(CONFIG_LV_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
