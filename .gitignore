@@ -1,0 +1,9 @@
+build/
+managed_components/
+sdkconfig
+sdkconfig.old
+.DS_Store
+.cache/
+
+# Flash dumps can contain vendor firmware and saved Wi-Fi credentials
+*.bin
