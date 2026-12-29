@@ -8,4 +8,10 @@ sdkconfig.old
 
 # Flash dumps can contain vendor firmware and saved Wi-Fi credentials
 *.bin
-.vscode/
+# Shared VS Code config is committed; anything else VS Code writes here is not.
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/c_cpp_properties.json
+!.vscode/extensions.json

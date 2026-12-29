@@ -1,0 +1,16 @@
+{
+    // IntelliSense reads the real compiler flags from each build's compile_commands.json.
+    // Switch with "C/C++: Select a Configuration": Simulator for ui/ and simulator/,
+    // Firmware for firmware/ (build the firmware once first).
+    "configurations": [
+        {
+            "name": "Simulator",
+            "compileCommands": "${workspaceFolder}/build/compile_commands.json"
+        },
+        {
+            "name": "Firmware",
+            "compileCommands": "${workspaceFolder}/firmware/build/compile_commands.json"
+        }
+    ],
+    "version": 4
+}

@@ -28,6 +28,17 @@ cmake --build build && ./build/solis_sim
 
 The mouse acts as touch. Run the tests with `ctest --test-dir build`. Start in an app with `./build/solis_sim --app counter` (repeat `--app` to have several running, add `--recents` to open recents), and save the screen with `--screenshot out.bmp`.
 
+## VS Code
+
+Open the repository root. VS Code offers the C/C++ and CMake Tools extensions (`.vscode/extensions.json`), and CMake Tools builds the root `CMakeLists.txt`, which is the simulator and its tests, into `build/`. The first configure downloads LVGL and takes a while.
+
+- **Build:** `Cmd+Shift+B`.
+- **Run or debug the simulator:** F5 in Run and Debug (`Simulator`, `Simulator: open app…` or `UI tests`). Breakpoints in `ui/` work.
+- **Tasks** (`Tasks: Run Task`): run the simulator, run it on every save (needs `brew install watchexec`), run the tests, and build or flash the firmware. The firmware tasks expect ESP-IDF in `~/esp/esp-idf` and pick the first `/dev/cu.usbmodem*` port.
+- **IntelliSense:** pick `Simulator` or `Firmware` with `C/C++: Select a Configuration`; each reads its build's `compile_commands.json`.
+
+The config assumes an Apple Silicon Mac with Homebrew in `/opt/homebrew`.
+
 ## Adding an app
 
 1. Create `ui/apps/<id>/<id>.c`. It exports one `const solis_app_t <id>_app` and keeps everything else `static`:

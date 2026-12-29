@@ -1,0 +1,83 @@
+{
+    // Run with Cmd+Shift+B (default build) or "Tasks: Run Task".
+    "version": "2.0.0",
+    "options": {
+        "env": {
+            "PATH": "/opt/homebrew/bin:/opt/homebrew/opt/python@3.12/libexec/bin:${env:PATH}"
+        }
+    },
+    "tasks": [
+        {
+            "label": "Simulator: build",
+            "type": "shell",
+            "command": "cmake --build build",
+            "group": { "kind": "build", "isDefault": true },
+            "problemMatcher": { "base": "$gcc", "fileLocation": "absolute" }
+        },
+        {
+            "label": "Simulator: run",
+            "type": "shell",
+            "command": "./build/simulator/solis_sim",
+            "dependsOn": "Simulator: build",
+            "problemMatcher": []
+        },
+        {
+            "label": "Simulator: run app…",
+            "type": "shell",
+            "command": "./build/simulator/solis_sim --app ${input:app}",
+            "dependsOn": "Simulator: build",
+            "problemMatcher": []
+        },
+        {
+            "label": "Simulator: watch (rebuild and relaunch on save)",
+            "type": "shell",
+            "command": "watchexec -r -e c,h -w ui -w simulator -i 'simulator/build*/**' -- 'cmake --build build && ./build/simulator/solis_sim'",
+            "isBackground": true,
+            "problemMatcher": []
+        },
+        {
+            "label": "Simulator: test",
+            "type": "shell",
+            "command": "ctest --test-dir build --output-on-failure",
+            "group": { "kind": "test", "isDefault": true },
+            "dependsOn": "Simulator: build",
+            "problemMatcher": []
+        },
+        {
+            "label": "Simulator: reconfigure",
+            "type": "shell",
+            "command": "cmake -G Ninja -B build",
+            "problemMatcher": []
+        },
+        {
+            "label": "Firmware: build",
+            "type": "shell",
+            "command": ". ~/esp/esp-idf/export.sh >/dev/null && idf.py build",
+            "options": { "cwd": "${workspaceFolder}/firmware", "shell": { "executable": "/bin/zsh", "args": ["-c"] } },
+            "problemMatcher": { "base": "$gcc", "fileLocation": "absolute" }
+        },
+        {
+            "label": "Firmware: flash and monitor",
+            "type": "shell",
+            "command": ". ~/esp/esp-idf/export.sh >/dev/null && idf.py -p $(ls /dev/cu.usbmodem* | head -1) flash monitor",
+            "options": { "cwd": "${workspaceFolder}/firmware", "shell": { "executable": "/bin/zsh", "args": ["-c"] } },
+            "problemMatcher": []
+        },
+        {
+            "label": "Firmware: monitor",
+            "type": "shell",
+            "command": ". ~/esp/esp-idf/export.sh >/dev/null && idf.py -p $(ls /dev/cu.usbmodem* | head -1) monitor",
+            "options": { "cwd": "${workspaceFolder}/firmware", "shell": { "executable": "/bin/zsh", "args": ["-c"] } },
+            "problemMatcher": []
+        }
+    ],
+    "inputs": [
+        {
+            "id": "app",
+            "type": "pickString",
+            "description": "App to open",
+            "options": ["counter", "about"],
+            "default": "counter"
+        }
+    ]
+}
