@@ -1,15 +1,15 @@
 {
     // Run with Cmd+Shift+B (default build) or "Tasks: Run Task".
+    //
+    // Each task forces zsh, whatever your terminal's shell is (Nushell, fish...),
+    // because the commands use POSIX syntax (&&, $(...), sourcing export.sh).
+    // Each also puts Homebrew's tools (cmake, ninja, watchexec) first on PATH.
     "version": "2.0.0",
-    "options": {
-        "env": {
-            "PATH": "/opt/homebrew/bin:/opt/homebrew/opt/python@3.12/libexec/bin:${env:PATH}"
-        }
-    },
     "tasks": [
         {
             "label": "Simulator: build",
             "type": "shell",
+            "options": { "shell": { "executable": "/bin/zsh", "args": ["-c"] }, "env": { "PATH": "/opt/homebrew/bin:${env:PATH}" } },
             "command": "cmake --build build",
             "group": { "kind": "build", "isDefault": true },
             "problemMatcher": { "base": "$gcc", "fileLocation": "absolute" }
@@ -17,6 +17,7 @@
         {
             "label": "Simulator: run",
             "type": "shell",
+            "options": { "shell": { "executable": "/bin/zsh", "args": ["-c"] }, "env": { "PATH": "/opt/homebrew/bin:${env:PATH}" } },
             "command": "./build/simulator/solis_sim",
             "dependsOn": "Simulator: build",
             "problemMatcher": []
@@ -24,20 +25,24 @@
         {
             "label": "Simulator: run app…",
             "type": "shell",
+            "options": { "shell": { "executable": "/bin/zsh", "args": ["-c"] }, "env": { "PATH": "/opt/homebrew/bin:${env:PATH}" } },
             "command": "./build/simulator/solis_sim --app ${input:app}",
             "dependsOn": "Simulator: build",
             "problemMatcher": []
         },
         {
+            // watchexec runs its command with $SHELL, so name the shell explicitly too.
             "label": "Simulator: watch (rebuild and relaunch on save)",
             "type": "shell",
-            "command": "watchexec -r -e c,h -w ui -w simulator -i 'simulator/build*/**' -- 'cmake --build build && ./build/simulator/solis_sim'",
+            "options": { "shell": { "executable": "/bin/zsh", "args": ["-c"] }, "env": { "PATH": "/opt/homebrew/bin:${env:PATH}" } },
+            "command": "watchexec --shell=zsh -r -e c,h -w ui -w simulator -i 'simulator/build*/**' -- 'cmake --build build && ./build/simulator/solis_sim'",
             "isBackground": true,
             "problemMatcher": []
         },
         {
             "label": "Simulator: test",
             "type": "shell",
+            "options": { "shell": { "executable": "/bin/zsh", "args": ["-c"] }, "env": { "PATH": "/opt/homebrew/bin:${env:PATH}" } },
             "command": "ctest --test-dir build --output-on-failure",
             "group": { "kind": "test", "isDefault": true },
             "dependsOn": "Simulator: build",
@@ -46,28 +51,31 @@
         {
             "label": "Simulator: reconfigure",
             "type": "shell",
+            "options": { "shell": { "executable": "/bin/zsh", "args": ["-c"] }, "env": { "PATH": "/opt/homebrew/bin:${env:PATH}" } },
             "command": "cmake -G Ninja -B build",
             "problemMatcher": []
         },
         {
+            // ESP-IDF's environment was installed with Homebrew's Python 3.12, which must come
+            // before macOS's /usr/bin/python3 (3.9) when export.sh runs.
             "label": "Firmware: build",
             "type": "shell",
-            "command": ". ~/esp/esp-idf/export.sh >/dev/null && idf.py build",
-            "options": { "cwd": "${workspaceFolder}/firmware", "shell": { "executable": "/bin/zsh", "args": ["-c"] } },
+            "command": "export PATH=/opt/homebrew/opt/python@3.12/libexec/bin:$PATH && . ~/esp/esp-idf/export.sh >/dev/null && idf.py build",
+            "options": { "cwd": "${workspaceFolder}/firmware", "shell": { "executable": "/bin/zsh", "args": ["-c"] }, "env": { "PATH": "/opt/homebrew/bin:${env:PATH}" } },
             "problemMatcher": { "base": "$gcc", "fileLocation": "absolute" }
         },
         {
             "label": "Firmware: flash and monitor",
             "type": "shell",
-            "command": ". ~/esp/esp-idf/export.sh >/dev/null && idf.py -p $(ls /dev/cu.usbmodem* | head -1) flash monitor",
-            "options": { "cwd": "${workspaceFolder}/firmware", "shell": { "executable": "/bin/zsh", "args": ["-c"] } },
+            "command": "export PATH=/opt/homebrew/opt/python@3.12/libexec/bin:$PATH && . ~/esp/esp-idf/export.sh >/dev/null && idf.py -p $(ls /dev/cu.usbmodem* | head -1) flash monitor",
+            "options": { "cwd": "${workspaceFolder}/firmware", "shell": { "executable": "/bin/zsh", "args": ["-c"] }, "env": { "PATH": "/opt/homebrew/bin:${env:PATH}" } },
             "problemMatcher": []
         },
         {
             "label": "Firmware: monitor",
             "type": "shell",
-            "command": ". ~/esp/esp-idf/export.sh >/dev/null && idf.py -p $(ls /dev/cu.usbmodem* | head -1) monitor",
-            "options": { "cwd": "${workspaceFolder}/firmware", "shell": { "executable": "/bin/zsh", "args": ["-c"] } },
+            "command": "export PATH=/opt/homebrew/opt/python@3.12/libexec/bin:$PATH && . ~/esp/esp-idf/export.sh >/dev/null && idf.py -p $(ls /dev/cu.usbmodem* | head -1) monitor",
+            "options": { "cwd": "${workspaceFolder}/firmware", "shell": { "executable": "/bin/zsh", "args": ["-c"] }, "env": { "PATH": "/opt/homebrew/bin:${env:PATH}" } },
             "problemMatcher": []
         }
     ],
