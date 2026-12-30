@@ -2,6 +2,7 @@
 
 ```
 solis/
+├── .env.example                copy to .env for your own build settings (SOLIS_DEBUG)
 ├── solis.json                  the project's name and version, read by both builds
 ├── CMakeLists.txt              host build from the root: the simulator and its tests
 ├── ui/                         the shared UI, built for every host
@@ -40,11 +41,14 @@ solis/
 │   ├── CMakeLists.txt          solis_sim, solis_sim_hot, the tests
 │   ├── main.c                  window, options, main loop, the B key
 │   ├── hot_reload.h            loading and reloading ui/ as a library
+│   ├── sim_host.h              what platform.c needs from the computer: keyboard, speakers
+│   ├── host_sdl.c              … through SDL, for the simulators with a window
+│   ├── host_headless.c         … none, for the tests
 │   ├── platform.c              the seam with stand-ins; keyboard as motion; logging
 │   ├── store.c                 solis_store.h in a text file
 │   ├── sim_platform.h          lets tests set the stand-ins
 │   ├── test_ui.c, test_face.c, test_store.c
-│   └── lv_conf.h               LVGL configuration for the Mac
+│   └── lv_conf.h               LVGL configuration for the simulator
 ├── firmware/                   the ESP-IDF project for the board
 │   ├── CMakeLists.txt          adds ../ui as a component
 │   ├── main/main.c             app_main; status, memory, motion, buttons, logging
@@ -56,6 +60,7 @@ solis/
 │   ├── main/dns_server.c, .h   from ESP-IDF's captive portal example: every name leads to the watch
 │   ├── main/idf_component.yml  the Waveshare BSP, qmi8658 driver, button component
 │   ├── sdkconfig.defaults      chip, flash, PSRAM, LVGL options
+│   ├── sdkconfig.debug         added for debug builds
 │   ├── partitions.csv
 │   └── .clangd                 lets clangd read the firmware's compile commands
 ├── tools/
@@ -64,12 +69,12 @@ solis/
 │   └── icons/                  generates the icon fonts from Phosphor (Node.js), and the setup page's
 │                               icons (portal_sprite.py)
 ├── docs/wiki/                  this wiki (published by .github/workflows/wiki.yml)
-├── .github/workflows/          the wiki sync
+├── .github/workflows/          the tests, and the wiki sync
 ├── .vscode/                    VS Code tasks, debug configs, IntelliSense
 └── .zed/                       Zed tasks, debug configs, clangd settings
 ```
 
-Generated and ignored: `build/` (root), `simulator/build*/`, `firmware/build/`, `firmware/sdkconfig`, `firmware/managed_components/`, `tools/icons/node_modules/`.
+Generated and ignored: `build/` (root), `simulator/build*/`, `.env`, `firmware/build/`, `firmware/build-debug/`, `firmware/sdkconfig`, `firmware/managed_components/`, `tools/icons/node_modules/`.
 
 ## Where a change goes
 

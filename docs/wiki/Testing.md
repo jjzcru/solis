@@ -4,7 +4,7 @@
 tools/dev/sim.sh test      # or: ctest --test-dir build --output-on-failure
 ```
 
-Three test programs, in `simulator/`, all on the Mac:
+Three test programs, in `simulator/`. They need no window, so they run on a Mac or on Linux:
 
 | Test | Covers |
 | --- | --- |
@@ -22,6 +22,36 @@ It runs LVGL with a flush that does nothing and a touchscreen it controls, and a
 
 It finds controls by what a user sees, not by internals, except for Counter's buttons, found by position so they can be renamed freely.
 
+## Adding a test for an app
+
+`test_ui` already opens and closes every app in `solis_apps[]` and checks that it leaves no screens or timers behind, so a new app gets that for free. For what the app does:
+
+1. In `simulator/test_ui.c`, declare it with the others at the top: `extern const solis_app_t hello_app;`.
+2. Add a block to `main()`, before `solis_ui_deinit()`, at a point where every app is closed:
+
+```c
+    /* Counter keeps its count after being closed. */
+    solis_launcher_open(&counter_app);
+    settle(); /* let the opening animation finish */
+    CHECK(tap_text("Reset"));
+    CHECK(tap_text("Tap me"));
+    CHECK(has_label(lv_screen_active(), "Taps: 1"));
+    solis_launcher_close_all();
+    settle();
+    solis_launcher_open(&counter_app);
+    settle();
+    CHECK(has_label(lv_screen_active(), "Taps: 1"));
+    solis_launcher_close_all(); /* leave home as you found it */
+    settle();
+```
+
+3. Run `tools/dev/sim.sh test`. A failure prints the line and the condition.
+4. Break the app on purpose and watch the test fail (below).
+
+Time only passes in `run_ms()` and what calls it (`settle()`, taps, drags), so waiting an hour takes moments: `run_ms(60 * 60 * 1000)`.
+
+If an app has rules of its own (a game, a timer, the Face's moods), keep them in a separate file that doesn't draw, as `face_model.c` does, and test that directly, as `test_face.c` does. A new test program needs `add_executable`, `target_link_libraries` and `add_test` in `simulator/CMakeLists.txt`.
+
 ## AddressSanitizer
 
 Most C memory errors only show up as odd behaviour on the board. Run the tests with AddressSanitizer and UndefinedBehaviorSanitizer on the Mac before flashing anything that adds C code:
@@ -33,9 +63,24 @@ cmake -G Ninja -B build-asan -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-
 cmake --build build-asan && ./build-asan/test_ui && ./build-asan/test_face && ./build-asan/test_store
 ```
 
+On Linux, add `ASAN_OPTIONS=detect_stack_use_after_return=0` before the tests, or `test_ui` takes about 10 minutes. Linux also reports memory that was never freed, which the Mac doesn't.
+
 ## Checking that a test can fail
 
 When adding a test for a bug or a feature, break the code on purpose once and watch the test fail: remove the save in `pause`, the `lv_timer_delete` in a `destroy`, or put the old structure back. Several tests here were checked that way, and a few checks turned out to need fixing.
+
+## On GitHub
+
+The **Tests** workflow (`.github/workflows/tests.yml`) runs on every pull request, and on every push to `main` and `develop`: the simulator's tests, the same tests with the sanitizers, and the firmware build. All of it runs on Linux.
+
+The simulator's jobs turn off its window, which leaves only the tests and needs no SDL. To build the same way:
+
+```sh
+cmake -G Ninja -B build-tests -DSOLIS_SIM_WINDOW=OFF
+cmake --build build-tests && ctest --test-dir build-tests --output-on-failure
+```
+
+So GitHub doesn't compile the window itself (`main.c`, `host_sdl.c`, `hot_reload.h`): after changing those, run `tools/dev/sim.sh build` on the Mac.
 
 ## What only the board shows
 

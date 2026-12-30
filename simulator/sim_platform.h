@@ -13,7 +13,7 @@ void sim_motion_override(const solis_motion_t *motion);
 void sim_store_open(const char *path);
 
 /* Sound: how many sounds have played, and the volume they'd play at. The
- * simulator also plays them through the Mac's speakers when it has a window. */
+ * simulator also plays them through the computer's speakers when it has a window. */
 int sim_sounds_played(void);
 int sim_volume(void);
 

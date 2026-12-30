@@ -21,5 +21,6 @@
     "[c]": {
         "editor.defaultFormatter": "ms-vscode.cpptools",
         "editor.formatOnSave": true
-    }
+    },
+    "python.terminal.useEnvFile": true
 }

@@ -42,6 +42,8 @@ The other direction, from host to UI, is `solis_ui.h`: `solis_ui_init()`, `solis
 
 The linker picks the implementation: the firmware links `firmware/main/`, the simulator builds link `simulator/platform.c` and `store.c`. There's no runtime switching, so the board pays nothing for the abstraction.
 
+**The simulator's own seam** is `simulator/sim_host.h`: the keyboard and the speakers, the only things `platform.c` needs from the computer. `host_sdl.c` provides them through SDL for the simulators with a window; `host_headless.c` has neither, for the tests. Only `main.c`, `hot_reload.h` and `host_sdl.c` know about SDL, and `-DSOLIS_SIM_WINDOW=OFF` leaves them out.
+
 **Adding a capability** means: declare it in the seam, implement it in `firmware/main/` (a driver) and in `simulator/` (a stand-in, ideally one tests can control, see `simulator/sim_platform.h`), then use it from `ui/`.
 
 ## Builds

@@ -13,6 +13,7 @@ set(SOLIS_UI_SRCS
     apps/face/face_model.c
     apps/counter/counter.c
     apps/about/about.c
+    apps/hello/hello.c
 )
 
 # Icon fonts: generated from Phosphor, holding only the SOLIS_ICON_* names used in
@@ -47,13 +48,14 @@ else()
 
     add_library(solis_ui STATIC ${SOLIS_UI_SRCS} ${SOLIS_ICONS_SOURCES})
     target_include_directories(solis_ui PUBLIC include "${SOLIS_ICONS_INCLUDE_DIR}")
-    target_link_libraries(solis_ui PUBLIC lvgl)
+    target_link_libraries(solis_ui PUBLIC lvgl m)
     add_dependencies(solis_ui solis_icons)
 
     # The same UI as a loadable library, for the simulator's hot reload. It takes
     # LVGL's headers but not its code: LVGL lives once, in solis_sim_hot, and the
     # library's references to it are resolved when it's loaded.
-    add_library(solis_ui_hot MODULE ${SOLIS_UI_SRCS} ${SOLIS_ICONS_SOURCES})
+    # Only built along with solis_sim_hot.
+    add_library(solis_ui_hot MODULE EXCLUDE_FROM_ALL ${SOLIS_UI_SRCS} ${SOLIS_ICONS_SOURCES})
     target_include_directories(solis_ui_hot PRIVATE include "${SOLIS_ICONS_INCLUDE_DIR}"
         $<TARGET_PROPERTY:lvgl,INTERFACE_INCLUDE_DIRECTORIES>)
     target_compile_definitions(solis_ui_hot PRIVATE

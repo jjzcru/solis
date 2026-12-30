@@ -18,3 +18,6 @@ sdkconfig.old
 
 # npm packages for the build tools (pinned by tools/*/package-lock.json)
 node_modules/
+
+# Personal build settings (start from .env.example)
+.env

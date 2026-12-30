@@ -100,8 +100,8 @@ static void load(void)
         }
         entry_t *e = &entries[count];
         *e = (entry_t){.type = (entry_type_t)type};
-        snprintf(e->ns, sizeof e->ns, "%s", ns);
-        snprintf(e->key, sizeof e->key, "%s", key);
+        snprintf(e->ns, sizeof e->ns, "%.*s", SOLIS_STORE_NAME_MAX, ns);
+        snprintf(e->key, sizeof e->key, "%.*s", SOLIS_STORE_NAME_MAX, key);
         const char *value = line + consumed;
         if (type == TYPE_I32) {
             e->i32 = (int32_t)strtol(value, NULL, 10);

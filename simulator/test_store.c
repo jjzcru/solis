@@ -1,5 +1,6 @@
 /* solis_store.h, as the simulator implements it (store.c), including its file. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 

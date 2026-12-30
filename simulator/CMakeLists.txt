@@ -7,10 +7,16 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Debug)
 endif()
 
-find_package(SDL2 REQUIRED)
-# Pass SDL's headers with -I, not -isystem. Apple clang searches /usr/local/include
-# before any -isystem path, so a stale Intel Homebrew SDL2 there would win.
-set(CMAKE_NO_SYSTEM_FROM_IMPORTED ON)
+# Off builds only the tests, which need no SDL, window or speakers. GitHub runs
+# them that way, on Linux. The tests are the same code either way.
+option(SOLIS_SIM_WINDOW "Build the simulators with a window (needs SDL2)" ON)
+
+if(SOLIS_SIM_WINDOW)
+    find_package(SDL2 REQUIRED)
+    # Pass SDL's headers with -I, not -isystem. Apple clang searches /usr/local/include
+    # before any -isystem path, so a stale Intel Homebrew SDL2 there would win.
+    set(CMAKE_NO_SYSTEM_FROM_IMPORTED ON)
+endif()
 
 set(LV_BUILD_CONF_PATH "${CMAKE_CURRENT_SOURCE_DIR}/lv_conf.h" CACHE STRING "" FORCE)
 set(CONFIG_LV_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -23,7 +29,10 @@ FetchContent_Declare(lvgl
     GIT_TAG v9.5.0
     GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(lvgl)
-target_link_libraries(lvgl PUBLIC SDL2::SDL2)
+if(SOLIS_SIM_WINDOW)
+    target_link_libraries(lvgl PUBLIC SDL2::SDL2)
+    target_compile_definitions(lvgl PUBLIC SOLIS_SIM_WINDOW) # for lv_conf.h
+endif()
 
 add_subdirectory(../ui ui)
 
@@ -47,24 +56,30 @@ include("${SOLIS_PORTAL_DIR}/embed.cmake")
 set(SOLIS_PORTAL_PAGE_C "${CMAKE_CURRENT_BINARY_DIR}/solis_portal_page.c")
 solis_portal_embed(OUT "${SOLIS_PORTAL_PAGE_C}")
 
-add_executable(solis_sim main.c platform.c store.c "${SOLIS_PORTAL_DIR}/solis_portal.c" "${SOLIS_PORTAL_PAGE_C}")
-target_compile_definitions(solis_sim PRIVATE SOLIS_SIM_STORE="${SOLIS_SIM_STORE}")
-target_link_libraries(solis_sim PRIVATE solis_ui)
+# The stand-ins every program shares. Each adds the host it runs on: host_sdl.c
+# or host_headless.c (sim_host.h).
+set(SOLIS_SIM_PLATFORM platform.c store.c "${SOLIS_PORTAL_DIR}/solis_portal.c" "${SOLIS_PORTAL_PAGE_C}")
 
-# solis_sim with hot reload: loads ui/ from solis_ui_hot and reloads it whenever
-# it's rebuilt, without closing the window. It links all of LVGL (not only what
-# it uses itself), because the UI library may use any of it.
-add_executable(solis_sim_hot main.c platform.c store.c "${SOLIS_PORTAL_DIR}/solis_portal.c" "${SOLIS_PORTAL_PAGE_C}")
-target_compile_definitions(solis_sim_hot PRIVATE SOLIS_HOT SOLIS_SIM_STORE="${SOLIS_SIM_STORE}"
-    SOLIS_UI_HOT_PATH="$<TARGET_FILE:solis_ui_hot>")
-target_include_directories(solis_sim_hot PRIVATE $<TARGET_PROPERTY:solis_ui,INTERFACE_INCLUDE_DIRECTORIES>)
-target_link_libraries(solis_sim_hot PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,lvgl>")
-add_dependencies(solis_sim_hot solis_ui_hot)
+if(SOLIS_SIM_WINDOW)
+    add_executable(solis_sim main.c host_sdl.c ${SOLIS_SIM_PLATFORM})
+    target_compile_definitions(solis_sim PRIVATE SOLIS_SIM_STORE="${SOLIS_SIM_STORE}")
+    target_link_libraries(solis_sim PRIVATE solis_ui)
+
+    # solis_sim with hot reload: loads ui/ from solis_ui_hot and reloads it whenever
+    # it's rebuilt, without closing the window. It links all of LVGL (not only what
+    # it uses itself), because the UI library may use any of it.
+    add_executable(solis_sim_hot main.c host_sdl.c ${SOLIS_SIM_PLATFORM})
+    target_compile_definitions(solis_sim_hot PRIVATE SOLIS_HOT SOLIS_SIM_STORE="${SOLIS_SIM_STORE}"
+        SOLIS_UI_HOT_PATH="$<TARGET_FILE:solis_ui_hot>")
+    target_include_directories(solis_sim_hot PRIVATE $<TARGET_PROPERTY:solis_ui,INTERFACE_INCLUDE_DIRECTORIES>)
+    target_link_libraries(solis_sim_hot PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,lvgl>")
+    add_dependencies(solis_sim_hot solis_ui_hot)
+endif()
 
 enable_testing()
 include("${CMAKE_CURRENT_LIST_DIR}/../tools/version.cmake")
 set_source_files_properties(test_ui.c PROPERTIES COMPILE_DEFINITIONS "SOLIS_VERSION=\"${SOLIS_VERSION}\"")
-add_executable(test_ui test_ui.c platform.c store.c "${SOLIS_PORTAL_DIR}/solis_portal.c" "${SOLIS_PORTAL_PAGE_C}")
+add_executable(test_ui test_ui.c host_headless.c ${SOLIS_SIM_PLATFORM})
 target_link_libraries(test_ui PRIVATE solis_ui)
 add_test(NAME ui COMMAND test_ui)
 
