@@ -1,7 +1,7 @@
 name: '🧪 Tests'
 
 # Runs on every pull request, and on every push to main and develop:
-#   - the simulator's tests, on a Mac, as tools/dev/sim.sh runs them;
+#   - the simulator's tests, on Linux, without its window (so without SDL);
 #   - the same tests with AddressSanitizer and UndefinedBehaviorSanitizer;
 #   - the firmware build. It only shows that it compiles: nothing runs on a board.
 
@@ -22,30 +22,44 @@ concurrency:
 jobs:
   simulator:
     name: Simulator tests
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: Install SDL2 and Ninja
-        run: brew install --quiet sdl2 ninja
-      - name: Build and test
-        run: tools/dev/sim.sh test
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24 # generates the icon fonts (tools/icons)
+      - name: Install Ninja
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build
+      - name: Build
+        run: |
+          cmake -G Ninja -B build-tests -DSOLIS_SIM_WINDOW=OFF
+          cmake --build build-tests
+      - name: Test
+        run: ctest --test-dir build-tests --output-on-failure
 
   sanitizers:
     name: Simulator tests (sanitizers)
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: Install SDL2 and Ninja
-        run: brew install --quiet sdl2 ninja
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24 # generates the icon fonts (tools/icons)
+      - name: Install Ninja
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build
       - name: Build
         run: |
-          cmake -G Ninja -B build-asan \
+          cmake -G Ninja -B build-asan -DSOLIS_SIM_WINDOW=OFF \
             -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer" \
             -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
-          cmake --build build-asan --target test_ui test_face test_store
+          cmake --build build-asan
       - name: Test
+        env:
+          # On by default on Linux only, where it makes these tests take 10
+          # minutes: LVGL makes a great many small calls.
+          ASAN_OPTIONS: detect_stack_use_after_return=0
         run: ctest --test-dir build-asan --output-on-failure
 
   firmware:
