@@ -25,3 +25,16 @@ void solis_platform_status(solis_status_t *out);
 
 /* Free and total heap, in KB, for the recents screen. Returns false if unknown. */
 bool solis_platform_memory(uint32_t *free_kb, uint32_t *total_kb);
+
+/* Motion, from the accelerometer and gyroscope, in screen axes:
+ *   x points right, y points down (as drawn), z points out of the screen at you.
+ * Acceleration is in g and includes gravity, so a watch lying face up reads
+ * az = +1; tilting its right edge down makes ax negative. Rotation rates are in
+ * degrees per second around each axis, right-handed.
+ * Returns false if there's no motion sensor. */
+typedef struct {
+    float ax, ay, az;
+    float gx, gy, gz;
+} solis_motion_t;
+
+bool solis_platform_motion(solis_motion_t *out);

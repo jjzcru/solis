@@ -1,0 +1,83 @@
+[
+  {
+    "label": "Simulator",
+    "adapter": "CodeLLDB",
+    "request": "launch",
+    "program": "$ZED_WORKTREE_ROOT/build/simulator/solis_sim",
+    "args": [],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "build": {
+      "command": "tools/dev/sim.sh",
+      "args": [
+        "build"
+      ],
+      "cwd": "$ZED_WORKTREE_ROOT"
+    }
+  },
+  {
+    "label": "Simulator: Face",
+    "adapter": "CodeLLDB",
+    "request": "launch",
+    "program": "$ZED_WORKTREE_ROOT/build/simulator/solis_sim",
+    "args": [
+      "--app",
+      "face"
+    ],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "build": {
+      "command": "tools/dev/sim.sh",
+      "args": [
+        "build"
+      ],
+      "cwd": "$ZED_WORKTREE_ROOT"
+    }
+  },
+  {
+    "label": "Simulator: Counter",
+    "adapter": "CodeLLDB",
+    "request": "launch",
+    "program": "$ZED_WORKTREE_ROOT/build/simulator/solis_sim",
+    "args": [
+      "--app",
+      "counter"
+    ],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "build": {
+      "command": "tools/dev/sim.sh",
+      "args": [
+        "build"
+      ],
+      "cwd": "$ZED_WORKTREE_ROOT"
+    }
+  },
+  {
+    "label": "UI tests",
+    "adapter": "CodeLLDB",
+    "request": "launch",
+    "program": "$ZED_WORKTREE_ROOT/build/simulator/test_ui",
+    "args": [],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "build": {
+      "command": "tools/dev/sim.sh",
+      "args": [
+        "build"
+      ],
+      "cwd": "$ZED_WORKTREE_ROOT"
+    }
+  },
+  {
+    "label": "Face tests",
+    "adapter": "CodeLLDB",
+    "request": "launch",
+    "program": "$ZED_WORKTREE_ROOT/build/simulator/test_face",
+    "args": [],
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "build": {
+      "command": "tools/dev/sim.sh",
+      "args": [
+        "build"
+      ],
+      "cwd": "$ZED_WORKTREE_ROOT"
+    }
+  }
+]

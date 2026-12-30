@@ -1,0 +1,45 @@
+{
+    // F5 in the Run and Debug panel. Uses the C/C++ extension's bundled lldb.
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Simulator",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/simulator/solis_sim",
+            "args": [],
+            "cwd": "${workspaceFolder}/simulator",
+            "MIMode": "lldb",
+            "preLaunchTask": "Simulator: build"
+        },
+        {
+            "name": "Simulator: open app…",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/simulator/solis_sim",
+            "args": ["--app", "${input:app}"],
+            "cwd": "${workspaceFolder}/simulator",
+            "MIMode": "lldb",
+            "preLaunchTask": "Simulator: build"
+        },
+        {
+            "name": "UI tests",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/simulator/test_ui",
+            "args": [],
+            "cwd": "${workspaceFolder}/simulator",
+            "MIMode": "lldb",
+            "preLaunchTask": "Simulator: build"
+        }
+    ],
+    "inputs": [
+        {
+            "id": "app",
+            "type": "pickString",
+            "description": "App to open",
+            "options": ["face", "counter", "about"],
+            "default": "face"
+        }
+    ]
+}

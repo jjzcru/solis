@@ -16,7 +16,7 @@ static void show_uptime(lv_timer_t *t)
 static void create(lv_obj_t *screen)
 {
     lv_obj_t *title = lv_label_create(screen);
-    lv_label_set_text(title, "solis");
+    lv_label_set_text(title, "Solis");
     lv_obj_align(title, LV_ALIGN_CENTER, 0, -70);
 
     lv_obj_t *details = lv_label_create(screen);
@@ -43,7 +43,7 @@ static void destroy(void)
 const solis_app_t about_app = {
     .id = "about",
     .name = "About",
-    .icon = LV_SYMBOL_SETTINGS,
+    .icon = SOLIS_ICON_INFO,
     .color = 0x5E5CE6,
     .create = create,
     .destroy = destroy,

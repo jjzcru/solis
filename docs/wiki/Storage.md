@@ -1,0 +1,47 @@
+# Storage
+
+`ui/include/solis_store.h` is a key-value store that survives closing an app and rebooting, and that apps share.
+
+```c
+#include "solis_store.h"
+
+/* Counter, when it goes to the background or closes: */
+solis_store_set_i32("counter", "taps", taps);
+
+/* Counter, when it opens; or any other app (Face reads it): */
+int32_t taps;
+if (!solis_store_get_i32("counter", "taps", &taps)) {
+    taps = 0;   /* never saved; the output is left alone on failure */
+}
+```
+
+| Function | |
+| --- | --- |
+| `solis_store_get_i32` / `set_i32` | Integers |
+| `solis_store_get_str` / `set_str` | Strings; `get` fails if the buffer is too small |
+| `solis_store_get_blob` / `set_blob` | Bytes, for small structs; `size` is the buffer's size in, the stored size out |
+| `solis_store_erase` | Removes a key; true if it's gone, including if it never existed |
+
+## Rules
+
+- **Namespaces.** Each app writes under its own namespace, named after its `id`; any app can read any namespace. `SOLIS_STORE_SHARED` (`"shared"`) is for values no single app owns. Writing is restricted by convention, not by code.
+- **Names** are at most 15 characters (NVS's limit), and **a key keeps the type** it was first saved with; reading or writing it as another type fails.
+- **Version your blobs.** Put a version number in a stored struct, so a later layout can recognise old saves.
+- **Save when something meaningful happens**, not on every change: flash wears with writes. Apps save in `pause` (so other apps see the latest value as soon as it's hidden) and `destroy`. The cost: if power is lost while an app is open, changes since it was last hidden are lost. Something that must never be lost can save immediately.
+
+## On the board
+
+NVS, ESP-IDF's key-value store, in the `nvs` partition (24 KB, room for several hundred small values), in `firmware/main/store.c`.
+
+- `store_init()` mounts it at the start of `app_main`, before the UI, because apps load their state in `create`.
+- NVS spreads writes across the partition to even out wear, and a write either completes or doesn't happen.
+- If the partition is full or was written by a newer NVS format, it's erased rather than left unusable (with a warning in the log).
+- Values survive a reset: checked on the board with a boot counter.
+
+## In the simulator
+
+`simulator/store.c` keeps a table in memory and saves it to `<build>/solis-store.txt` after every change, through a temporary file and a rename so a crash never leaves half a file. It follows NVS's rules. The file is plain text (`namespace`, `key`, type, value; bytes in hex), so you can read, edit or delete it. Both `solis_sim` and `solis_sim_hot` use it, and it survives [hot reloads](Hot-Reload.md) because it's host code. Tests use memory only (`sim_store_open(NULL)`).
+
+## Larger data
+
+History and logs belong in a filesystem partition (LittleFS) or a time-series store (FlashDB), not NVS. Neither exists yet; there's 23 MB of unused flash for them (see [Board and Firmware](Board-and-Firmware.md)).

@@ -1,0 +1,15 @@
+{
+    // CMake Tools builds the root CMakeLists.txt: the simulator and its tests.
+    // The firmware builds through idf.py (see tasks.json).
+    "cmake.sourceDirectory": "${workspaceFolder}",
+    "cmake.buildDirectory": "${workspaceFolder}/build",
+    "cmake.generator": "Ninja",
+    // Homebrew's arm64 cmake, in case an older x86 one in /usr/local comes first on PATH.
+    "cmake.cmakePath": "/opt/homebrew/bin/cmake",
+    "cmake.configureOnOpen": true,
+
+    "files.associations": {
+        "lv_conf.h": "c",
+        "*.h": "c"
+    }
+}

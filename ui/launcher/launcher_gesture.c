@@ -13,6 +13,7 @@
 #define BAR_HEIGHT 10
 #define BAR_MAX_WIDTH (SOLIS_SCREEN_SIZE / 2)
 
+static lv_obj_t *bottom_area;
 static lv_obj_t *left_area;
 static lv_obj_t *indicator;
 static lv_point_t start;
@@ -114,7 +115,7 @@ static lv_obj_t *create_area(int32_t w, int32_t h, lv_align_t align)
 
 void launcher_gesture_create(void)
 {
-    create_area(BOTTOM_AREA_WIDTH, BOTTOM_AREA_HEIGHT, LV_ALIGN_BOTTOM_MID);
+    bottom_area = create_area(BOTTOM_AREA_WIDTH, BOTTOM_AREA_HEIGHT, LV_ALIGN_BOTTOM_MID);
     left_area = create_area(LEFT_AREA_WIDTH, LEFT_AREA_HEIGHT, LV_ALIGN_LEFT_MID);
 
     /* White bar with a dark outline, so it shows over any app. */
@@ -138,4 +139,12 @@ void launcher_gesture_set_back_enabled(bool enabled)
     } else {
         lv_obj_add_flag(left_area, LV_OBJ_FLAG_HIDDEN);
     }
+}
+
+void launcher_gesture_delete(void)
+{
+    lv_obj_delete(bottom_area);
+    lv_obj_delete(left_area);
+    lv_obj_delete(indicator); /* also stops its animation */
+    bottom_area = left_area = indicator = NULL;
 }

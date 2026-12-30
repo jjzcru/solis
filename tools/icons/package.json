@@ -1,0 +1,11 @@
+{
+  "name": "solis-icons",
+  "private": true,
+  "description": "Generates LVGL fonts containing only the Phosphor icons that ui/ uses.",
+  "type": "module",
+  "license": "MIT",
+  "dependencies": {
+    "@phosphor-icons/web": "2.1.2",
+    "lv_font_conv": "1.5.3"
+  }
+}

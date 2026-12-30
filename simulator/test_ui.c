@@ -3,11 +3,13 @@
 #include <string.h>
 
 #include "solis_launcher.h"
+#include "solis_store.h"
 #include "solis_ui.h"
 #include "src/display/lv_display_private.h"
 
 extern const solis_app_t counter_app;
 extern const solis_app_t about_app;
+extern const solis_app_t face_app;
 
 static uint8_t pixels[SOLIS_SCREEN_SIZE * 40 * 2];
 static uint32_t now_ms;
@@ -162,11 +164,12 @@ int main(void)
     CHECK(has_label(lv_screen_active(), "Counter"));
     CHECK(has_label(lv_screen_active(), "About"));
 
-    /* Tapping an icon opens the app. */
+    /* Tapping an icon opens the app. Counter is found by its count, not its button
+     * text, so the buttons can be renamed freely. */
     CHECK(tap_text("Counter"));
     settle();
     CHECK(solis_launcher_current() == &counter_app);
-    CHECK(has_label(lv_screen_active(), "Tap me"));
+    CHECK(has_label(lv_screen_active(), "Taps: 0"));
 
     const int32_t center = SOLIS_SCREEN_SIZE / 2;
     tap(center, center + 180); /* below both buttons */
@@ -174,7 +177,7 @@ int main(void)
     tap(center, center);
     tap(center, center);
     CHECK(has_label(lv_screen_active(), "Taps: 2"));
-    CHECK(tap_text("Reset"));
+    tap(center, center + 115); /* the reset button, below the main one */
     CHECK(has_label(lv_screen_active(), "Taps: 0"));
     tap(center, center);
     tap(center, center);
@@ -286,6 +289,93 @@ int main(void)
     solis_launcher_close_all();
     settle();
     CHECK(screen_count() == screens_at_home);
+
+    /* The BOOT button: Counter counts clicks and resets on a long press... */
+    CHECK(tap_text("Counter"));
+    settle();
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_LONG);
+    CHECK(has_label(lv_screen_active(), "Taps: 0"));
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_CLICK);
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_CLICK);
+    CHECK(has_label(lv_screen_active(), "Taps: 2"));
+    CHECK(solis_launcher_current() == &counter_app);
+    /* ...and leaves the double click to the launcher, which opens recents. */
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_DOUBLE);
+    settle();
+    CHECK(solis_launcher_recents_visible());
+    /* Where nothing handles it, a click goes home: from recents, and from an app
+     * without a button hook. */
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_CLICK);
+    settle();
+    CHECK(!solis_launcher_recents_visible() && solis_launcher_current() == NULL);
+    solis_launcher_open(&about_app);
+    settle();
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_CLICK);
+    settle();
+    CHECK(solis_launcher_current() == NULL);
+    solis_launcher_close_all();
+    settle();
+
+    /* Counter keeps its count in the store: it loads it when it opens... */
+    CHECK(solis_store_set_i32("counter", "taps", 41));
+    CHECK(tap_text("Counter"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Taps: 41"));
+    tap(center, center);
+    CHECK(has_label(lv_screen_active(), "Taps: 42"));
+    /* ...saves it when it goes to the background... */
+    swipe_home();
+    settle();
+    int32_t saved = 0;
+    CHECK(solis_store_get_i32("counter", "taps", &saved) && saved == 42);
+    /* ...so another app can read it: Face starts sad on an even count... */
+    CHECK(tap_text("Face"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Sad"));
+    /* ...and a tap moves it on to the next mood, sad to happy. */
+    tap(center, center);
+    CHECK(has_label(lv_screen_active(), "Happy"));
+    /* When Counter's count changes, Face starts again from it when it comes back:
+     * odd starts happy. */
+    solis_launcher_open(&counter_app);
+    settle();
+    tap(center, center);
+    solis_launcher_close(&counter_app); /* closing saves too */
+    settle();
+    CHECK(solis_store_get_i32("counter", "taps", &saved) && saved == 43);
+    solis_launcher_open(&face_app);
+    settle();
+    CHECK(has_label(lv_screen_active(), "Happy"));
+    tap(center, center);
+    CHECK(has_label(lv_screen_active(), "Neutral"));
+    solis_launcher_close_all();
+    settle();
+
+    /* The UI can be torn down and started again (the simulator's hot reload does this),
+     * even mid-transition, leaving nothing of its own behind. */
+    solis_launcher_open(&counter_app);
+    settle();
+    solis_launcher_home();
+    settle();
+    solis_launcher_open(&about_app);
+    settle();
+    solis_launcher_recents(); /* still animating when torn down */
+    run_ms(50);
+    solis_ui_deinit();
+    run_ms(100);
+    /* Only the blank screen replacing home (LVGL counts its three layers as screens too). */
+    CHECK(screen_count() == screens_at_home);
+    CHECK(lv_obj_get_child_count(lv_layer_top()) == 0);
+    CHECK(timer_count() == timers_at_home - 1); /* the status bar timer is gone too */
+    CHECK(!solis_launcher_is_running(&counter_app));
+    CHECK(!solis_launcher_is_running(&about_app));
+    solis_ui_init();
+    settle();
+    CHECK(screen_count() == screens_at_home);
+    CHECK(timer_count() == timers_at_home);
+    CHECK(tap_text("Counter"));
+    settle();
+    CHECK(solis_launcher_current() == &counter_app);
 
     puts("ok");
     return 0;

@@ -1,0 +1,103 @@
+{
+    // Run with Cmd+Shift+B (default build) or "Tasks: Run Task".
+    //
+    // The work is done by tools/dev/sim.sh and tools/dev/fw.sh, shared with Zed's
+    // tasks (.zed/tasks.json) and usable from any terminal. Each task also forces
+    // zsh, whatever your terminal's shell is (Nushell, fish...).
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Simulator: build",
+            "type": "shell",
+            "options": { "shell": { "executable": "/bin/zsh", "args": ["-c"] } },
+            "command": "tools/dev/sim.sh build",
+            "group": { "kind": "build", "isDefault": true },
+            "problemMatcher": { "base": "$gcc", "fileLocation": "absolute" }
+        },
+        {
+            "label": "Simulator: run",
+            "type": "shell",
+            "options": { "shell": { "executable": "/bin/zsh", "args": ["-c"] } },
+            "command": "tools/dev/sim.sh run",
+            "problemMatcher": []
+        },
+        {
+            "label": "Simulator: run app…",
+            "type": "shell",
+            "options": { "shell": { "executable": "/bin/zsh", "args": ["-c"] } },
+            "command": "tools/dev/sim.sh run ${input:app}",
+            "problemMatcher": []
+        },
+        {
+            // Hot reload: the window stays open and the UI swaps in on every save in ui/.
+            // Stopping the task closes the simulator, and closing the simulator ends the task.
+            // Changes to simulator/ need a restart.
+            "label": "Simulator: watch (hot reload on save)",
+            "type": "shell",
+            "options": { "shell": { "executable": "/bin/zsh", "args": ["-c"] } },
+            "command": "tools/dev/sim.sh watch",
+            "isBackground": true,
+            "problemMatcher": []
+        },
+        {
+            "label": "Simulator: watch app… (hot reload on save)",
+            "type": "shell",
+            "options": { "shell": { "executable": "/bin/zsh", "args": ["-c"] } },
+            "command": "tools/dev/sim.sh watch ${input:app}",
+            "isBackground": true,
+            "problemMatcher": []
+        },
+        {
+            "label": "Simulator: test",
+            "type": "shell",
+            "options": { "shell": { "executable": "/bin/zsh", "args": ["-c"] } },
+            "command": "tools/dev/sim.sh test",
+            "group": { "kind": "test", "isDefault": true },
+            "problemMatcher": []
+        },
+        {
+            "label": "Simulator: reconfigure",
+            "type": "shell",
+            "options": { "shell": { "executable": "/bin/zsh", "args": ["-c"] } },
+            "command": "tools/dev/sim.sh reconfigure",
+            "problemMatcher": []
+        },
+        {
+            "label": "Firmware: build",
+            "type": "shell",
+            "options": { "shell": { "executable": "/bin/zsh", "args": ["-c"] } },
+            "command": "tools/dev/fw.sh build",
+            "problemMatcher": { "base": "$gcc", "fileLocation": "absolute" }
+        },
+        {
+            "label": "Firmware: flash",
+            "type": "shell",
+            "options": { "shell": { "executable": "/bin/zsh", "args": ["-c"] } },
+            "command": "tools/dev/fw.sh flash",
+            "problemMatcher": []
+        },
+        {
+            "label": "Firmware: flash and monitor",
+            "type": "shell",
+            "options": { "shell": { "executable": "/bin/zsh", "args": ["-c"] } },
+            "command": "tools/dev/fw.sh flash-monitor",
+            "problemMatcher": []
+        },
+        {
+            "label": "Firmware: monitor",
+            "type": "shell",
+            "options": { "shell": { "executable": "/bin/zsh", "args": ["-c"] } },
+            "command": "tools/dev/fw.sh monitor",
+            "problemMatcher": []
+        }
+    ],
+    "inputs": [
+        {
+            "id": "app",
+            "type": "pickString",
+            "description": "App to open",
+            "options": ["face", "counter", "about"],
+            "default": "face"
+        }
+    ]
+}

@@ -1,0 +1,61 @@
+# Board and Firmware
+
+## The board
+
+[Waveshare ESP32-S3-Touch-AMOLED-1.75C](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C):
+
+| Part | Chip | Used for | In solis |
+| --- | --- | --- | --- |
+| Microcontroller | ESP32-S3R8: 2 × 240 MHz, 512 KB SRAM, 8 MB octal PSRAM, Wi-Fi, Bluetooth LE | Everything | Yes |
+| Flash | 32 MB | Code, NVS, files | 8 MB app partition, 24 KB NVS |
+| Display | CO5300, 466 × 466 AMOLED, QSPI | The screen | Through the BSP |
+| Touch | CST9217, I2C | Touch | Through the BSP |
+| Motion | QMI8658 accelerometer + gyroscope, I2C | Tilt, turns, knocks | Yes, see [Motion and Buttons](Motion-and-Buttons.md) |
+| Power | AXP2101, I2C | Charging, battery level, PWR button | Not yet |
+| Real-time clock | Not named in the docs, I2C | Time while off | Not yet |
+| Audio | ES8311 (speaker out), ES7210 (2 mics in), I2S | Sound | Not yet |
+| Buttons | BOOT (GPIO0), PWR (AXP2101) | Input | BOOT yes, PWR not yet |
+
+The BSP is `waveshare/esp32_s3_touch_amoled_1_75c` 3.0.1, pinned in `firmware/main/idf_component.yml` with `waveshare/qmi8658` and `espressif/button`. It covers display, touch, brightness, I2C, audio and SPIFFS; not the IMU, power chip, RTC or buttons. There's no vibration motor or SD slot.
+
+## Startup and threading
+
+See [Architecture](Architecture.md#startup). In short: `app_main` mounts NVS, starts the display (which starts the LVGL task), starts the UI under the display lock, then sets up the buttons and motion sensor and returns. Driver callbacks hand events to LVGL with `lv_async_call` (see [Architecture](Architecture.md#threading)).
+
+## Memory and configuration
+
+| Setting (`firmware/sdkconfig.defaults`) | Why |
+| --- | --- |
+| 8 MB octal PSRAM at 80 MHz | Screens of background apps and snapshots |
+| `CONFIG_LV_USE_CLIB_MALLOC=y` | LVGL allocates with `malloc` instead of a fixed 64 KB pool. Blocks of 16 KB or more go to PSRAM automatically (`CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL`) |
+| `CONFIG_LV_USE_SNAPSHOT=y` | Recents cards. Without memory for one, the card shows the app's icon |
+| Montserrat 14, 16, 28, 48 | The only text fonts compiled in; `simulator/lv_conf.h` enables the same set. Icons have their own fonts |
+| Console on USB Serial/JTAG | Logs out of the USB-C port |
+
+`firmware/sdkconfig` is generated from the defaults and isn't committed. After changing `sdkconfig.defaults`, delete `firmware/sdkconfig` so the next build picks the change up.
+
+**Partitions** (`firmware/partitions.csv`): NVS 24 KB at `0x9000`, PHY data, and an 8 MB app at `0x10000`. About 23 MB of flash is unused, for later: a filesystem, OTA slots, a larger NVS. Changing the table means reflashing everything.
+
+The app is about 760 KB, so 91% of its partition is free.
+
+## Flashing
+
+```sh
+tools/dev/fw.sh flash-monitor
+```
+
+- The board appears as `/dev/cu.usbmodem…`: the ESP32-S3's own USB, no driver needed.
+- **Only one program can use the port.** Close the monitor (`Ctrl+]`) before flashing; `fw.sh` checks.
+- **If it hangs at "Connecting…":** hold **BOOT**, power-cycle, release, flash again, then power-cycle once more. The ROM bootloader always answers, so bad firmware can't brick the board.
+- **Factory firmware:** back it up before the first flash (see [Getting Started](Getting-Started.md)); restore with `esptool.py --chip esp32s3 -p … write_flash 0 factory.bin`. Keep the dump out of git (`*.bin` is ignored): it can contain Wi-Fi passwords.
+
+## Reading crashes
+
+`tools/dev/fw.sh monitor` decodes a panic's backtrace into `file:line`, as long as `firmware/build/` matches what's on the board. Common ones:
+
+| Message | Usually |
+| --- | --- |
+| `LoadProhibited` / `StoreProhibited` | A bad pointer; `EXCVADDR: 0x00000000` is `NULL` |
+| `A stack overflow in task <name> has been detected` | That task's stack is too small for what ran on it, often UI work in a driver task (see [Architecture](Architecture.md#threading)) |
+| `Task watchdog got triggered` | A task didn't yield for 5 s |
+| `CORRUPT HEAP` | An earlier overflow or double free; reproduce in the simulator under AddressSanitizer |

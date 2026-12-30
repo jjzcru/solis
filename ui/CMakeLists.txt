@@ -6,14 +6,47 @@ set(SOLIS_UI_SRCS
     launcher/launcher_recents.c
     launcher/launcher_gesture.c
     apps/apps.c
+    apps/face/face.c
+    apps/face/face_model.c
     apps/counter/counter.c
     apps/about/about.c
 )
 
+# Icon fonts: generated from Phosphor, holding only the SOLIS_ICON_* names used in
+# ui/ (see tools/icons). One font per size; a size nobody uses is dropped by the linker.
+set(SOLIS_ICON_SIZES 16 24 32 48)
+include("${CMAKE_CURRENT_LIST_DIR}/../tools/icons/icons.cmake")
+
 if(ESP_PLATFORM)
     idf_component_register(SRCS ${SOLIS_UI_SRCS} INCLUDE_DIRS "include" REQUIRES lvgl)
+    # ESP-IDF first evaluates this file in script mode to collect requirements,
+    # where custom commands aren't allowed.
+    if(NOT CMAKE_BUILD_EARLY_EXPANSION)
+        solis_icons_setup(SRC_DIR "${CMAKE_CURRENT_LIST_DIR}" OUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/icons"
+                          SIZES ${SOLIS_ICON_SIZES})
+        target_sources(${COMPONENT_LIB} PRIVATE ${SOLIS_ICONS_SOURCES})
+        target_include_directories(${COMPONENT_LIB} PUBLIC "${SOLIS_ICONS_INCLUDE_DIR}")
+        add_dependencies(${COMPONENT_LIB} solis_icons)
+    endif()
 else()
-    add_library(solis_ui STATIC ${SOLIS_UI_SRCS})
-    target_include_directories(solis_ui PUBLIC include)
+    solis_icons_setup(SRC_DIR "${CMAKE_CURRENT_LIST_DIR}" OUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/icons"
+                      SIZES ${SOLIS_ICON_SIZES})
+
+    add_library(solis_ui STATIC ${SOLIS_UI_SRCS} ${SOLIS_ICONS_SOURCES})
+    target_include_directories(solis_ui PUBLIC include "${SOLIS_ICONS_INCLUDE_DIR}")
     target_link_libraries(solis_ui PUBLIC lvgl)
+    add_dependencies(solis_ui solis_icons)
+
+    # The same UI as a loadable library, for the simulator's hot reload. It takes
+    # LVGL's headers but not its code: LVGL lives once, in solis_sim_hot, and the
+    # library's references to it are resolved when it's loaded.
+    add_library(solis_ui_hot MODULE ${SOLIS_UI_SRCS} ${SOLIS_ICONS_SOURCES})
+    target_include_directories(solis_ui_hot PRIVATE include "${SOLIS_ICONS_INCLUDE_DIR}"
+        $<TARGET_PROPERTY:lvgl,INTERFACE_INCLUDE_DIRECTORIES>)
+    target_compile_definitions(solis_ui_hot PRIVATE
+        $<TARGET_PROPERTY:lvgl,INTERFACE_COMPILE_DEFINITIONS>)
+    add_dependencies(solis_ui_hot solis_icons)
+    if(APPLE)
+        target_link_options(solis_ui_hot PRIVATE -undefined dynamic_lookup)
+    endif()
 endif()

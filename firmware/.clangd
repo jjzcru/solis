@@ -1,0 +1,15 @@
+# clangd (used by Zed, and by VS Code's clangd extension) reads the firmware's
+# compile_commands.json, which was written for ESP-IDF's GCC cross-compiler.
+# Drop the GCC-only flags clang rejects. For the compiler's own headers, run
+# clangd with --query-driver=**/xtensa-esp32s3-elf-gcc (see .zed/settings.json).
+CompileFlags:
+  Remove:
+    - -mlongcalls
+    - -mdisable-hardware-atomics
+    - -fno-shrink-wrap
+    - -fno-tree-switch-conversion
+    - -fstrict-volatile-bitfields
+    - -fno-jump-tables
+Diagnostics:
+  # ESP-IDF's headers trip clang-only warnings that GCC doesn't have.
+  Suppress: [pragma-messages]
