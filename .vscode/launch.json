@@ -38,8 +38,8 @@
             "id": "app",
             "type": "pickString",
             "description": "App to open",
-            "options": ["counter", "about"],
-            "default": "counter"
+            "options": ["face", "counter", "about"],
+            "default": "face"
         }
     ]
 }
