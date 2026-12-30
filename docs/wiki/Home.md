@@ -47,7 +47,7 @@ The same UI code runs on the board, in a window on the Mac (with hot reload), an
 ## At a glance
 
 - **Launcher** modelled on ESP-Brookesia's Phone system, adapted to a round screen: a status bar over pages of app icons, apps that keep running in the background, edge gestures (up: home; up and hold: recents; right from the left edge: back), and recents cards with snapshots.
-- **Apps:** Face (eyes driven by the motion sensor, mood picked from Counter's saved count), Counter (taps, saved across reboots, also counts BOOT presses), About, and Settings (after ESP-Brookesia's: brightness, time zone, device information).
+- **Apps:** Face (eyes driven by the motion sensor, mood picked from Counter's saved count), Counter (taps, saved across reboots, also counts BOOT presses), About, and Settings (after ESP-Brookesia's: Wi-Fi with network time, sound, brightness, time zone, device information).
 - **Platform seam:** the UI reaches hardware only through `ui/include/solis_platform.h` and a few sibling headers (`solis_store.h`, `solis_log.h`), each implemented once for the board and once for the simulator.
 - **Tooling:** a Mac simulator with hot reload, headless tests, generated icon fonts, and the same tasks in the terminal, VS Code and Zed.
 

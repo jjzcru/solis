@@ -2,6 +2,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -9,6 +10,7 @@
 
 #include "lvgl.h"
 #include "sim_platform.h"
+#include "solis_chime.h"
 #include "solis_log.h"
 #include "solis_platform.h"
 
@@ -65,6 +67,187 @@ void solis_platform_set_time_zone(const char *posix_tz)
     tzset();
 }
 
+/* ---- sound: the Mac's speakers, when there's a window ---- */
+
+static int volume_percent = 60;
+static int sounds_played;
+static SDL_AudioDeviceID audio;
+
+bool solis_platform_sound_available(void)
+{
+    return true;
+}
+
+void solis_platform_set_volume(int percent)
+{
+    volume_percent = percent < 0 ? 0 : percent > 100 ? 100 : percent;
+}
+
+void solis_platform_play(solis_sound_t sound)
+{
+    (void)sound;
+    sounds_played++;
+    /* Tests have no window and no audio: count the sound, play nothing. */
+    if (volume_percent == 0 || !SDL_WasInit(SDL_INIT_VIDEO)) {
+        return;
+    }
+    if (!audio) {
+        SDL_AudioSpec want = {.freq = SOLIS_CHIME_RATE, .format = AUDIO_S16SYS, .channels = 1, .samples = 1024};
+        if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0 || !(audio = SDL_OpenAudioDevice(NULL, 0, &want, NULL, 0))) {
+            SOLIS_LOGW("sim", "no audio: %s", SDL_GetError());
+            return;
+        }
+        SDL_PauseAudioDevice(audio, 0);
+    }
+    static int16_t samples[SOLIS_CHIME_SAMPLES];
+    for (int i = 0; i < SOLIS_CHIME_SAMPLES; i++) {
+        samples[i] = (int16_t)(solis_chime_sample(i) * volume_percent / 100);
+    }
+    SDL_ClearQueuedAudio(audio);
+    SDL_QueueAudio(audio, samples, sizeof samples);
+}
+
+int sim_sounds_played(void)
+{
+    return sounds_played;
+}
+
+int sim_volume(void)
+{
+    return volume_percent;
+}
+
+/* ---- Wi-Fi: pretend networks ----
+ *
+ * "Solis Home" takes the password solis1234; "Cafe Libre" is open; the others
+ * refuse every password. A scan takes 1.2 s and a join 1 s, measured on LVGL's
+ * clock, so tests drive them by running timers. */
+
+static const struct {
+    const char *ssid;
+    int rssi;
+    const char *password; /* "" open, NULL never accepts */
+} sim_networks[] = {
+    {"Solis Home", -48, "solis1234"},
+    {"Cafe Libre", -63, ""},
+    {"Neighbour 5G", -72, NULL},
+    {"Office Guest", -81, NULL},
+};
+#define SIM_NETWORK_COUNT ((int)(sizeof sim_networks / sizeof sim_networks[0]))
+#define SCAN_MS 1200
+#define JOIN_MS 1000
+
+static struct {
+    solis_wifi_state_t state;
+    bool scanned, scanning;
+    uint32_t scan_started, join_started;
+    char ssid[SOLIS_WIFI_SSID_MAX + 1];
+    bool join_ok;
+} wifi;
+
+static int network_rssi(const char *ssid)
+{
+    for (int i = 0; i < SIM_NETWORK_COUNT; i++) {
+        if (strcmp(sim_networks[i].ssid, ssid) == 0) {
+            return sim_networks[i].rssi;
+        }
+    }
+    return -90;
+}
+
+static int bars(int rssi)
+{
+    return rssi > -60 ? 3 : rssi > -70 ? 2 : 1;
+}
+
+/* Moves pending work along, by the time that has passed. */
+static void wifi_update(void)
+{
+    if (wifi.scanning && lv_tick_elaps(wifi.scan_started) >= SCAN_MS) {
+        wifi.scanning = false;
+        wifi.scanned = true;
+    }
+    if (wifi.state == SOLIS_WIFI_CONNECTING && lv_tick_elaps(wifi.join_started) >= JOIN_MS) {
+        wifi.state = wifi.join_ok ? SOLIS_WIFI_CONNECTED : SOLIS_WIFI_FAILED;
+    }
+}
+
+bool solis_platform_wifi_available(void)
+{
+    return true;
+}
+
+void solis_platform_wifi_enable(bool on)
+{
+    if (on == (wifi.state != SOLIS_WIFI_OFF)) {
+        return;
+    }
+    wifi = (typeof(wifi)){.state = on ? SOLIS_WIFI_IDLE : SOLIS_WIFI_OFF};
+}
+
+void solis_platform_wifi_scan(void)
+{
+    if (wifi.state == SOLIS_WIFI_OFF || wifi.scanning) {
+        return;
+    }
+    wifi.scanning = true;
+    wifi.scan_started = lv_tick_get();
+}
+
+bool solis_platform_wifi_scanning(void)
+{
+    wifi_update();
+    return wifi.scanning;
+}
+
+int solis_platform_wifi_networks(solis_wifi_network_t *out, int max)
+{
+    wifi_update();
+    if (wifi.state == SOLIS_WIFI_OFF || !wifi.scanned) {
+        return 0;
+    }
+    int n = 0;
+    for (int i = 0; i < SIM_NETWORK_COUNT && n < max; i++, n++) {
+        snprintf(out[n].ssid, sizeof out[n].ssid, "%s", sim_networks[i].ssid);
+        out[n].rssi = sim_networks[i].rssi;
+        out[n].secure = !sim_networks[i].password || sim_networks[i].password[0];
+    }
+    return n;
+}
+
+void solis_platform_wifi_connect(const char *ssid, const char *password)
+{
+    if (wifi.state == SOLIS_WIFI_OFF) {
+        return;
+    }
+    snprintf(wifi.ssid, sizeof wifi.ssid, "%s", ssid);
+    wifi.join_ok = false;
+    for (int i = 0; i < SIM_NETWORK_COUNT; i++) {
+        if (strcmp(sim_networks[i].ssid, ssid) == 0 && sim_networks[i].password) {
+            wifi.join_ok = strcmp(sim_networks[i].password, password ? password : "") == 0;
+        }
+    }
+    wifi.state = SOLIS_WIFI_CONNECTING;
+    wifi.join_started = lv_tick_get();
+}
+
+void solis_platform_wifi_disconnect(void)
+{
+    if (wifi.state != SOLIS_WIFI_OFF) {
+        wifi.state = SOLIS_WIFI_IDLE;
+        wifi.ssid[0] = '\0';
+    }
+}
+
+solis_wifi_state_t solis_platform_wifi_state(char *ssid, size_t size)
+{
+    wifi_update();
+    if (ssid && size) {
+        snprintf(ssid, size, "%s", wifi.state == SOLIS_WIFI_OFF ? "" : wifi.ssid);
+    }
+    return wifi.state;
+}
+
 void solis_platform_status(solis_status_t *out)
 {
     time_t now = time(NULL);
@@ -75,7 +258,9 @@ void solis_platform_status(solis_status_t *out)
     out->minute = local.tm_min;
     out->battery_percent = 80;
     out->charging = false;
-    out->wifi_level = 3;
+    char ssid[SOLIS_WIFI_SSID_MAX + 1];
+    solis_wifi_state_t state = solis_platform_wifi_state(ssid, sizeof ssid);
+    out->wifi_level = state == SOLIS_WIFI_OFF ? -1 : state == SOLIS_WIFI_CONNECTED ? bars(network_rssi(ssid)) : 0;
 }
 
 bool solis_platform_memory(uint32_t *free_kb, uint32_t *total_kb)

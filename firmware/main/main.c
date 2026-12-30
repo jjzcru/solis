@@ -15,6 +15,8 @@
 
 #include "esp_timer.h"
 #include "power.h"
+#include "sound.h"
+#include "wifi.h"
 #include "solis_log.h"
 #include "solis_platform.h"
 #include "solis_ui.h"
@@ -92,7 +94,7 @@ void solis_platform_status(solis_status_t *out)
     }
     out->battery_percent = power.percent;
     out->charging = power.charging;
-    out->wifi_level = -1; /* until there's Wi-Fi */
+    out->wifi_level = wifi_signal_bars();
 }
 
 bool solis_platform_memory(uint32_t *free_kb, uint32_t *total_kb)
@@ -250,6 +252,8 @@ void app_main(void)
         return;
     }
 
+    sound_init();
+    wifi_init(); /* off until the saved settings, applied by solis_ui_init, turn it on */
     power_init(); /* the I2C bus exists now (the BSP made it for touch); before the UI reads the battery */
 
     /* LVGL runs in its own task, so take its lock before touching the UI.

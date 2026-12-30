@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /*
@@ -49,3 +50,52 @@ typedef struct {
 } solis_motion_t;
 
 bool solis_platform_motion(solis_motion_t *out);
+
+/* Wi-Fi, as a station. Everything returns at once; scanning and connecting
+ * happen in the background, and the UI polls for the outcome, so no Wi-Fi
+ * callback ever runs on the UI's thread. Saving networks is the UI's job
+ * (solis_settings.h): the platform keeps nothing across reboots. */
+typedef enum {
+    SOLIS_WIFI_OFF,
+    SOLIS_WIFI_IDLE,       /* on, not connected */
+    SOLIS_WIFI_CONNECTING,
+    SOLIS_WIFI_CONNECTED,  /* and has an IP address */
+    SOLIS_WIFI_FAILED,     /* the last connect gave up: wrong password, out of range */
+} solis_wifi_state_t;
+
+#define SOLIS_WIFI_SSID_MAX 32     /* bytes, without the terminator */
+#define SOLIS_WIFI_PASSWORD_MAX 64
+
+typedef struct {
+    char ssid[SOLIS_WIFI_SSID_MAX + 1];
+    int rssi; /* dBm: about -50 is strong, -80 weak */
+    bool secure;
+} solis_wifi_network_t;
+
+/* False if there's no Wi-Fi at all; Settings then shows it as unavailable. */
+bool solis_platform_wifi_available(void);
+void solis_platform_wifi_enable(bool on);
+/* Starts a scan; solis_platform_wifi_networks returns the latest results. */
+void solis_platform_wifi_scan(void);
+bool solis_platform_wifi_scanning(void);
+/* Up to `max` networks, strongest first, each SSID once. Returns the count. */
+int solis_platform_wifi_networks(solis_wifi_network_t *out, int max);
+/* Joins a network: an empty password for an open one. Retries a few times,
+ * then reports SOLIS_WIFI_FAILED. While connected, a lost connection is
+ * retried by itself. */
+void solis_platform_wifi_connect(const char *ssid, const char *password);
+void solis_platform_wifi_disconnect(void);
+/* The state, and the network being joined or joined (`ssid` may be NULL). */
+solis_wifi_state_t solis_platform_wifi_state(char *ssid, size_t size);
+
+/* Sound, through the speaker. Playing returns at once; the sound plays in the
+ * background. */
+typedef enum {
+    SOLIS_SOUND_CHIME, /* two rising notes: Settings' test sound, and volume feedback */
+} solis_sound_t;
+
+/* False if there's no speaker; Settings then shows Sound as unavailable. */
+bool solis_platform_sound_available(void);
+/* 0..100; 0 is silent (muted). */
+void solis_platform_set_volume(int percent);
+void solis_platform_play(solis_sound_t sound);

@@ -28,6 +28,8 @@ The rule that keeps this working: **nothing in `ui/` includes ESP-IDF, SDL or OS
 | `solis_platform_version()` | `esp_app_get_description()->version` (`git describe` at build time) | `git describe` when CMake configured |
 | `solis_platform_set_brightness()` | `bsp_display_brightness_set` (the panel's own brightness) | A black layer over the window |
 | `solis_platform_set_time_zone()` | `setenv("TZ")` + `tzset()` | The same |
+| `solis_platform_wifi_*()` | ESP-IDF Wi-Fi as a station; events update state under a lock and the UI polls it, so no Wi-Fi callback runs on the UI's task. Once joined, SNTP sets the clock | Four pretend networks: "Solis Home" (password `solis1234`), "Cafe Libre" (open), two that refuse every password; scans and joins take about a second |
+| `solis_platform_sound_available()`, `_set_volume()`, `_play()` | The ES8311 codec through the BSP; a sound task opens the codec per sound, so the amplifier is off between sounds | The Mac's speakers through SDL (tests count sounds instead) |
 | `solis_platform_memory()` | `heap_caps_get_free_size` / `_total_size` | `false`: the Mac's memory says nothing about the board's |
 | `solis_platform_motion()` | The QMI8658 accelerometer and gyroscope, in screen axes. See [Motion and Buttons](Motion-and-Buttons.md) | A pretend watch tilted and spun with the keyboard |
 | `solis_store_*()` | NVS (`store.c`). See [Storage](Storage.md) | A table saved to `<build>/solis-store.txt` (`store.c`) |

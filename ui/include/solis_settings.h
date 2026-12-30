@@ -7,13 +7,20 @@
  *
  *   brightness   1..100 percent          "settings"/"brightness"
  *   time zone    a POSIX TZ string       "settings"/"tz"
+ *   volume       0..100 percent          "settings"/"volume"
+ *   muted        0 or 1                  "settings"/"mute"
+ *   Wi-Fi on     0 or 1                  "settings"/"wifi_on"
+ *   network      the one saved network   "settings"/"wifi_ssid", "settings"/"wifi_pass"
  */
 
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "solis_platform.h"
+
 #define SOLIS_SETTINGS_NS "settings"
 #define SOLIS_SETTINGS_DEFAULT_BRIGHTNESS 70
+#define SOLIS_SETTINGS_DEFAULT_VOLUME 60
 
 typedef struct {
     const char *posix; /* POSIX TZ string, what the C library uses */
@@ -32,6 +39,28 @@ int solis_settings_brightness(void);
  * saves on release, to spare the flash. */
 void solis_settings_set_brightness(int percent, bool save);
 
+/* Sound. Like brightness, volume applies at once and saves when asked; muting
+ * keeps the volume, to come back to. */
+int solis_settings_volume(void);
+void solis_settings_set_volume(int percent, bool save);
+bool solis_settings_muted(void);
+void solis_settings_set_muted(bool muted);
+
 /* Index into solis_time_zones; the first (UTC) if the saved one isn't listed. */
 size_t solis_settings_time_zone(void);
 void solis_settings_set_time_zone(size_t index);
+
+/* Wi-Fi. Turning it on (here or at startup) rejoins the saved network. */
+bool solis_settings_wifi_enabled(void);
+void solis_settings_set_wifi_enabled(bool on);
+/* The saved network's name; false if none. */
+bool solis_settings_wifi_saved(char *ssid, size_t size);
+/* Joins a network. `password` NULL reuses the saved one if it's the same
+ * network. Like Brookesia, the network is saved only once the join succeeds,
+ * replacing the previous one; a failed join leaves the saved one as it was. */
+void solis_settings_wifi_join(const char *ssid, const char *password);
+/* Erases the saved network, and disconnects if it's the one in use. */
+void solis_settings_wifi_forget(void);
+
+/* Stops what solis_settings_apply started, for solis_ui_deinit. */
+void solis_settings_stop(void);

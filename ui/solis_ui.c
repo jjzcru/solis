@@ -16,4 +16,5 @@ void solis_ui_button(solis_button_t button, solis_press_t press)
 void solis_ui_deinit(void)
 {
     solis_launcher_stop();
+    solis_settings_stop();
 }

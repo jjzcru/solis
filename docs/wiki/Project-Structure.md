@@ -14,7 +14,8 @@ solis/
 │   │   ├── solis_launcher.h    the launcher's API
 │   │   ├── solis_app.h         the app interface and the registry
 │   │   ├── solis_spring.h      damped springs for animation (header only)
-│   │   └── solis_settings.h    system settings: brightness, time zone
+│   │   ├── solis_settings.h    system settings: brightness, time zone, sound, Wi-Fi
+│   │   └── solis_chime.h       the chime's samples, shared by board and simulator
 │   ├── solis_ui.c              entry points: applies settings, starts the launcher
 │   ├── settings/solis_settings.c
 │   ├── launcher/
@@ -43,6 +44,9 @@ solis/
 │   ├── CMakeLists.txt          adds ../ui as a component
 │   ├── main/main.c             app_main; status, memory, motion, buttons, logging
 │   ├── main/store.c, store.h   solis_store.h on NVS
+│   ├── main/power.c, power.h   the AXP2101: battery level and charging (read-only)
+│   ├── main/wifi.c, wifi.h     Wi-Fi as a station, and SNTP
+│   ├── main/sound.c, sound.h   the speaker
 │   ├── main/idf_component.yml  the Waveshare BSP, qmi8658 driver, button component
 │   ├── sdkconfig.defaults      chip, flash, PSRAM, LVGL options
 │   ├── partitions.csv

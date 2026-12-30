@@ -4,6 +4,7 @@
 
 #include <stdlib.h>
 
+#include "sim_platform.h"
 #include "solis_launcher.h"
 #include "solis_settings.h"
 #include "solis_store.h"
@@ -123,6 +124,48 @@ static int swipe_card_up(const char *name)
     lv_obj_get_coords(label, &a);
     drag((lv_point_t){(a.x1 + a.x2) / 2, a.y2 + 80}, 0, -120, 0);
     return 1;
+}
+
+/* The first object of `cls` under `parent`, depth first. */
+static lv_obj_t *find_class(lv_obj_t *parent, const lv_obj_class_t *cls)
+{
+    for (uint32_t i = 0; i < lv_obj_get_child_count(parent); i++) {
+        lv_obj_t *child = lv_obj_get_child(parent, (int32_t)i);
+        if (lv_obj_check_type(child, cls)) {
+            return child;
+        }
+        lv_obj_t *found = find_class(child, cls);
+        if (found) {
+            return found;
+        }
+    }
+    return NULL;
+}
+
+/* Taps the middle of an object. */
+static void tap_obj(lv_obj_t *obj)
+{
+    lv_area_t a;
+    lv_obj_get_coords(obj, &a);
+    tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2);
+}
+
+/* Types a password on the join page and presses the keyboard's check key. */
+static int enter_password(const char *password)
+{
+    lv_obj_t *field = find_class(lv_screen_active(), &lv_textarea_class);
+    lv_obj_t *keys = find_class(lv_screen_active(), &lv_keyboard_class);
+    if (!field || !keys) {
+        return 0;
+    }
+    lv_textarea_set_text(field, password);
+    lv_obj_send_event(keys, LV_EVENT_READY, NULL);
+    return 1;
+}
+
+static int saved_network(char *ssid, size_t size)
+{
+    return solis_store_get_str(SOLIS_SETTINGS_NS, "wifi_ssid", ssid, size);
 }
 
 /* Lets a screen transition finish. */
@@ -405,6 +448,123 @@ int main(void)
     solis_launcher_close_all();
     settle();
 
+    /* Wi-Fi: off until turned on, and nothing saved. */
+    char ssid[SOLIS_WIFI_SSID_MAX + 1] = "", password[SOLIS_WIFI_PASSWORD_MAX + 1] = "";
+    solis_status_t status;
+    solis_platform_status(&status);
+    CHECK(status.wifi_level == -1); /* off: no Wi-Fi icon in the status bar */
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(has_label(lv_screen_active(), "Off"));
+    CHECK(tap_text("Wi-Fi"));
+    settle();
+    CHECK(!find_label(lv_screen_active(), "Nearby networks"));
+    /* Turning it on saves that, and searches. */
+    lv_obj_t *toggle = find_class(lv_screen_active(), &lv_switch_class);
+    CHECK(toggle);
+    tap_obj(toggle);
+    settle();
+    CHECK(solis_settings_wifi_enabled());
+    int32_t wifi_on = 0;
+    CHECK(solis_store_get_i32(SOLIS_SETTINGS_NS, "wifi_on", &wifi_on) && wifi_on == 1);
+    CHECK(has_label(lv_screen_active(), "Searching for networks..."));
+    run_ms(1500); /* the page redraws itself when the scan is done */
+    CHECK(has_label(lv_screen_active(), "Nearby networks"));
+    CHECK(has_label(lv_screen_active(), "Solis Home"));
+    CHECK(has_label(lv_screen_active(), "Cafe Libre"));
+    /* A secured network asks for its password. Too short is refused at once. */
+    CHECK(tap_text("Solis Home"));
+    settle();
+    CHECK(enter_password("short"));
+    run_ms(50);
+    CHECK(has_label(lv_screen_active(), "Wi-Fi passwords have 8 to 63 characters."));
+    /* A wrong one fails, says so, and saves nothing. */
+    CHECK(enter_password("wrongpassword"));
+    run_ms(1500);
+    CHECK(has_label(lv_screen_active(), "Couldn't join. Check the password and try again."));
+    CHECK(!saved_network(ssid, sizeof ssid));
+    /* The right one joins, is saved, and the Wi-Fi page shows it connected. */
+    CHECK(enter_password("solis1234"));
+    run_ms(1500);
+    CHECK(solis_platform_wifi_state(ssid, sizeof ssid) == SOLIS_WIFI_CONNECTED && strcmp(ssid, "Solis Home") == 0);
+    CHECK(saved_network(ssid, sizeof ssid) && strcmp(ssid, "Solis Home") == 0);
+    CHECK(solis_store_get_str(SOLIS_SETTINGS_NS, "wifi_pass", password, sizeof password) &&
+          strcmp(password, "solis1234") == 0);
+    CHECK(has_label(lv_screen_active(), "Connected"));
+    CHECK(has_label(lv_screen_active(), "Forget this network"));
+    solis_platform_status(&status);
+    CHECK(status.wifi_level == 3); /* a strong signal: three bars in the status bar */
+    /* Back goes from the password page to Wi-Fi, then to the list, which names the network. */
+    swipe_back();
+    settle();
+    CHECK(has_label(lv_screen_active(), "Settings"));
+    CHECK(has_label(lv_screen_active(), "Solis Home"));
+    /* Forgetting erases it and disconnects. */
+    CHECK(tap_text("Wi-Fi"));
+    settle();
+    CHECK(tap_text("Forget this network"));
+    settle();
+    CHECK(!saved_network(ssid, sizeof ssid));
+    CHECK(solis_platform_wifi_state(NULL, 0) == SOLIS_WIFI_IDLE);
+    /* An open network joins with no password page, and is saved too. */
+    CHECK(tap_text("Cafe Libre"));
+    run_ms(1500);
+    CHECK(!find_class(lv_screen_active(), &lv_keyboard_class));
+    CHECK(saved_network(ssid, sizeof ssid) && strcmp(ssid, "Cafe Libre") == 0);
+    /* Joining another network replaces the saved one only once it works. */
+    CHECK(tap_text("Solis Home"));
+    settle();
+    CHECK(enter_password("solis1234"));
+    run_ms(1500);
+    CHECK(saved_network(ssid, sizeof ssid) && strcmp(ssid, "Solis Home") == 0);
+    solis_launcher_close_all();
+    settle();
+
+    /* Sound: the default volume, applied at startup. */
+    CHECK(sim_volume() == SOLIS_SETTINGS_DEFAULT_VOLUME);
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(has_label(lv_screen_active(), "60%"));
+    CHECK(tap_text("Sound"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Volume"));
+    /* The test sound plays. */
+    int played = sim_sounds_played();
+    CHECK(tap_text("Play test sound"));
+    CHECK(sim_sounds_played() == played + 1);
+    /* Mute silences it, is saved, and keeps the level to come back to. */
+    tap_obj(find_class(lv_screen_active(), &lv_switch_class));
+    settle();
+    CHECK(solis_settings_muted() && sim_volume() == 0);
+    int32_t muted = 0;
+    CHECK(solis_store_get_i32(SOLIS_SETTINGS_NS, "mute", &muted) && muted == 1);
+    CHECK(has_label(lv_screen_active(), "Muted"));
+    CHECK(!has_label(lv_screen_active(), "Play test sound"));
+    tap_obj(find_class(lv_screen_active(), &lv_switch_class));
+    settle();
+    CHECK(!solis_settings_muted() && sim_volume() == SOLIS_SETTINGS_DEFAULT_VOLUME);
+    /* Dragging the slider changes the volume; letting go saves it and plays the chime. */
+    lv_obj_t *volume_slider = find_class(lv_screen_active(), &lv_slider_class);
+    CHECK(volume_slider);
+    lv_area_t track;
+    lv_obj_get_coords(volume_slider, &track);
+    played = sim_sounds_played();
+    int32_t knob_x = track.x1 + (track.x2 - track.x1) * SOLIS_SETTINGS_DEFAULT_VOLUME / 100;
+    drag((lv_point_t){knob_x, (track.y1 + track.y2) / 2}, -(knob_x - track.x1) / 2, 0, 0);
+    settle();
+    int32_t volume_saved = -1;
+    CHECK(solis_settings_volume() < SOLIS_SETTINGS_DEFAULT_VOLUME);
+    CHECK(sim_volume() == solis_settings_volume());
+    CHECK(solis_store_get_i32(SOLIS_SETTINGS_NS, "volume", &volume_saved) && volume_saved == solis_settings_volume());
+    CHECK(sim_sounds_played() == played + 1);
+    swipe_back();
+    settle();
+    char percent_text[8];
+    snprintf(percent_text, sizeof percent_text, "%d%%", solis_settings_volume());
+    CHECK(has_label(lv_screen_active(), percent_text));
+    solis_launcher_close_all();
+    settle();
+
     /* The UI can be torn down and started again (the simulator's hot reload does this),
      * even mid-transition, leaving nothing of its own behind. */
     solis_launcher_open(&counter_app);
@@ -424,9 +584,16 @@ int main(void)
     CHECK(!solis_launcher_is_running(&counter_app));
     CHECK(!solis_launcher_is_running(&about_app));
     CHECK(solis_store_set_i32(SOLIS_SETTINGS_NS, "brightness", 55)); /* saved while "off" */
+    solis_platform_wifi_enable(false); /* as after a reboot */
+    solis_platform_set_volume(100);
+    CHECK(solis_store_set_i32(SOLIS_SETTINGS_NS, "volume", 25));
     solis_ui_init();
     settle();
+    run_ms(1500);
+    /* Wi-Fi comes back on by itself and rejoins the saved network. */
+    CHECK(solis_platform_wifi_state(ssid, sizeof ssid) == SOLIS_WIFI_CONNECTED && strcmp(ssid, "Solis Home") == 0);
     CHECK(solis_settings_brightness() == 55);          /* settings are applied at startup */
+    CHECK(sim_volume() == 25);
     CHECK(strcmp(getenv("TZ"), "JST-9") == 0);
     CHECK(screen_count() == screens_at_home);
     CHECK(timer_count() == timers_at_home);
