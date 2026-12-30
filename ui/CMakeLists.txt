@@ -5,7 +5,9 @@ set(SOLIS_UI_SRCS
     launcher/launcher_home.c
     launcher/launcher_recents.c
     launcher/launcher_gesture.c
+    settings/solis_settings.c
     apps/apps.c
+    apps/settings/settings_app.c
     apps/face/face.c
     apps/face/face_model.c
     apps/counter/counter.c

@@ -2,7 +2,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <stdlib.h>
+
 #include "solis_launcher.h"
+#include "solis_settings.h"
 #include "solis_store.h"
 #include "solis_ui.h"
 #include "src/display/lv_display_private.h"
@@ -10,6 +13,7 @@
 extern const solis_app_t counter_app;
 extern const solis_app_t about_app;
 extern const solis_app_t face_app;
+extern const solis_app_t settings_app;
 
 static uint8_t pixels[SOLIS_SCREEN_SIZE * 40 * 2];
 static uint32_t now_ms;
@@ -351,6 +355,44 @@ int main(void)
     solis_launcher_close_all();
     settle();
 
+    /* Settings: the list shows each section with its current value... */
+    CHECK(tap_text("Settings"));
+    settle();
+    CHECK(solis_launcher_current() == &settings_app);
+    CHECK(has_label(lv_screen_active(), "Display & brightness"));
+    CHECK(has_label(lv_screen_active(), "70%")); /* the default brightness */
+    CHECK(has_label(lv_screen_active(), "UTC"));
+    /* ...a section opens as a page, and back returns to the list, inside the app. */
+    CHECK(tap_text("Display & brightness"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Screen brightness"));
+    swipe_back();
+    settle();
+    CHECK(solis_launcher_current() == &settings_app);
+    CHECK(has_label(lv_screen_active(), "Time zone"));
+    CHECK(!has_label(lv_screen_active(), "Screen brightness"));
+    /* Choosing a time zone applies it, saves it, and the list shows it. */
+    CHECK(tap_text("Time zone"));
+    settle();
+    CHECK(tap_text("Japan"));
+    settle();
+    char tz[32] = "";
+    CHECK(solis_store_get_str(SOLIS_SETTINGS_NS, "tz", tz, sizeof tz) && strcmp(tz, "JST-9") == 0);
+    CHECK(getenv("TZ") && strcmp(getenv("TZ"), "JST-9") == 0);
+    swipe_back();
+    settle();
+    CHECK(has_label(lv_screen_active(), "Japan"));
+    /* Brightness: applied and saved. */
+    solis_settings_set_brightness(40, true);
+    int32_t stored = 0;
+    CHECK(solis_store_get_i32(SOLIS_SETTINGS_NS, "brightness", &stored) && stored == 40);
+    /* Back from the list leaves the app. */
+    swipe_back();
+    settle();
+    CHECK(solis_launcher_current() == NULL);
+    solis_launcher_close_all();
+    settle();
+
     /* The UI can be torn down and started again (the simulator's hot reload does this),
      * even mid-transition, leaving nothing of its own behind. */
     solis_launcher_open(&counter_app);
@@ -369,8 +411,11 @@ int main(void)
     CHECK(timer_count() == timers_at_home - 1); /* the status bar timer is gone too */
     CHECK(!solis_launcher_is_running(&counter_app));
     CHECK(!solis_launcher_is_running(&about_app));
+    CHECK(solis_store_set_i32(SOLIS_SETTINGS_NS, "brightness", 55)); /* saved while "off" */
     solis_ui_init();
     settle();
+    CHECK(solis_settings_brightness() == 55);          /* settings are applied at startup */
+    CHECK(strcmp(getenv("TZ"), "JST-9") == 0);
     CHECK(screen_count() == screens_at_home);
     CHECK(timer_count() == timers_at_home);
     CHECK(tap_text("Counter"));

@@ -77,3 +77,4 @@ The icon needs nothing else: using its name is enough for it to be built in (see
 | **Face** (`ui/apps/face/`) | Eyes that follow the motion sensor; mood from Counter's count | Springs, model/drawing split, reading another app's data, pausing timers. See [Springs and the Face App](Springs-and-Face.md) |
 | **Counter** (`ui/apps/counter/`) | A tap counter with reset | Saving and loading in the [store](Storage.md), the `button` hook, [logging](Logging.md) |
 | **About** (`ui/apps/about/`) | Platform, LVGL version, app count, uptime | The smallest app with a `destroy` that matters (its timer) |
+| **Settings** (`ui/apps/settings/`) | After ESP-Brookesia's Settings app: My device, Wi-Fi and Sound (unavailable for now), Display & brightness, Time zone | Pages inside one app with the `back` hook, cards and rows, a slider that applies while dragging and saves on release. Its values live in `solis_settings.h` (see [Storage](Storage.md#system-settings)) |

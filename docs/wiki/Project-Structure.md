@@ -13,8 +13,10 @@ solis/
 │   │   ├── solis_ui.h          init, deinit, buttons; screen size
 │   │   ├── solis_launcher.h    the launcher's API
 │   │   ├── solis_app.h         the app interface and the registry
-│   │   └── solis_spring.h      damped springs for animation (header only)
-│   ├── solis_ui.c              entry points into the launcher
+│   │   ├── solis_spring.h      damped springs for animation (header only)
+│   │   └── solis_settings.h    system settings: brightness, time zone
+│   ├── solis_ui.c              entry points: applies settings, starts the launcher
+│   ├── settings/solis_settings.c
 │   ├── launcher/
 │   │   ├── launcher.c          running apps, which view is showing, transitions, buttons
 │   │   ├── launcher_home.c     status bar and pages of app icons
@@ -26,7 +28,8 @@ solis/
 │       ├── face/face.c         draws the face
 │       ├── face/face_model.c   the face's behaviour: springs driven by motion (plain C)
 │       ├── counter/counter.c   taps, saved in the store; also counts BOOT presses
-│       └── about/about.c
+│       ├── about/about.c
+│       └── settings/settings_app.c  after ESP-Brookesia's Settings app
 ├── simulator/                  the Mac host
 │   ├── CMakeLists.txt          solis_sim, solis_sim_hot, the tests
 │   ├── main.c                  window, options, main loop, the B key

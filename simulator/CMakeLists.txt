@@ -27,6 +27,15 @@ target_link_libraries(lvgl PUBLIC SDL2::SDL2)
 
 add_subdirectory(../ui ui)
 
+# The version shown in Settings → My device, as the firmware does it.
+execute_process(COMMAND git describe --tags --always --dirty
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    OUTPUT_VARIABLE SOLIS_SIM_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT SOLIS_SIM_VERSION)
+    set(SOLIS_SIM_VERSION "unknown")
+endif()
+set_source_files_properties(platform.c PROPERTIES COMPILE_DEFINITIONS "SOLIS_SIM_VERSION=\"${SOLIS_SIM_VERSION}\"")
+
 # Saved values (solis_store.h) live in this file, shared by both simulators.
 set(SOLIS_SIM_STORE "${CMAKE_BINARY_DIR}/solis-store.txt")
 

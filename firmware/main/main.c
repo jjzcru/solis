@@ -4,6 +4,7 @@
 
 #include "bsp/esp-bsp.h"
 #include "esp_err.h"
+#include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -46,6 +47,23 @@ void solis_log(solis_log_level_t level, const char *tag, const char *format, ...
 const char *solis_platform_name(void)
 {
     return "ESP32-S3";
+}
+
+const char *solis_platform_version(void)
+{
+    /* ESP-IDF fills this from `git describe` of the project at build time. */
+    return esp_app_get_description()->version;
+}
+
+void solis_platform_set_brightness(int percent)
+{
+    bsp_display_brightness_set(percent < 1 ? 1 : percent > 100 ? 100 : percent);
+}
+
+void solis_platform_set_time_zone(const char *posix_tz)
+{
+    setenv("TZ", posix_tz, 1);
+    tzset();
 }
 
 void solis_platform_status(solis_status_t *out)
@@ -223,7 +241,6 @@ void app_main(void)
     solis_ui_init();
     bsp_display_unlock();
 
-    ESP_ERROR_CHECK(bsp_display_brightness_set(70));
 
     buttons_init();
     motion_init();

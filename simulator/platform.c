@@ -1,11 +1,13 @@
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 #include <unistd.h>
 
 #include <SDL2/SDL.h>
 
+#include "lvgl.h"
 #include "sim_platform.h"
 #include "solis_log.h"
 #include "solis_platform.h"
@@ -29,6 +31,38 @@ void solis_log(solis_log_level_t level, const char *tag, const char *format, ...
 const char *solis_platform_name(void)
 {
     return "simulator";
+}
+
+const char *solis_platform_version(void)
+{
+    return SOLIS_SIM_VERSION; /* `git describe` when CMake configured */
+}
+
+/* Brightness: a black layer over the window, more opaque as brightness drops.
+ * It's on LVGL's system layer, so it stays put when screens change. */
+static lv_obj_t *dimmer;
+
+void solis_platform_set_brightness(int percent)
+{
+    if (!lv_is_initialized()) {
+        return;
+    }
+    if (!dimmer) {
+        dimmer = lv_obj_create(lv_layer_sys());
+        lv_obj_remove_style_all(dimmer);
+        lv_obj_set_size(dimmer, LV_PCT(100), LV_PCT(100));
+        lv_obj_set_style_bg_color(dimmer, lv_color_black(), 0);
+        lv_obj_remove_flag(dimmer, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_move_background(dimmer); /* under the round bezel */
+    }
+    percent = percent < 1 ? 1 : percent > 100 ? 100 : percent;
+    lv_obj_set_style_bg_opa(dimmer, (lv_opa_t)((100 - percent) * 220 / 100), 0);
+}
+
+void solis_platform_set_time_zone(const char *posix_tz)
+{
+    setenv("TZ", posix_tz, 1);
+    tzset();
 }
 
 void solis_platform_status(solis_status_t *out)

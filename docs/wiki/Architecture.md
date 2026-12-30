@@ -25,6 +25,9 @@ The rule that keeps this working: **nothing in `ui/` includes ESP-IDF, SDL or OS
 | --- | --- | --- |
 | `solis_platform_name()` | `"ESP32-S3"` | `"simulator"` |
 | `solis_platform_status()` | Local time (invalid until something sets the clock); battery and Wi-Fi hidden until there are drivers | The Mac's clock, 80% battery, full Wi-Fi |
+| `solis_platform_version()` | `esp_app_get_description()->version` (`git describe` at build time) | `git describe` when CMake configured |
+| `solis_platform_set_brightness()` | `bsp_display_brightness_set` (the panel's own brightness) | A black layer over the window |
+| `solis_platform_set_time_zone()` | `setenv("TZ")` + `tzset()` | The same |
 | `solis_platform_memory()` | `heap_caps_get_free_size` / `_total_size` | `false`: the Mac's memory says nothing about the board's |
 | `solis_platform_motion()` | The QMI8658 accelerometer and gyroscope, in screen axes. See [Motion and Buttons](Motion-and-Buttons.md) | A pretend watch tilted and spun with the keyboard |
 | `solis_store_*()` | NVS (`store.c`). See [Storage](Storage.md) | A table saved to `<build>/solis-store.txt` (`store.c`) |
@@ -67,8 +70,8 @@ The root `CMakeLists.txt` only does `add_subdirectory(simulator)`, which does `a
 1. ESP-IDF boots, sets up PSRAM and FreeRTOS, and calls `app_main`.
 2. `store_init()` mounts NVS, before the UI, because apps load their saved state when they open.
 3. `bsp_display_start()` brings up the CO5300 panel and CST9217 touch controller, and starts the task that runs LVGL.
-4. With the display lock held, `solis_ui_init()` starts the launcher.
-5. Brightness, then `buttons_init()` (BOOT) and `motion_init()` (the QMI8658, including measuring the gyroscope's offset). `app_main` returns; from then on everything happens in the LVGL task.
+4. With the display lock held, `solis_ui_init()` applies the saved settings (brightness, time zone) and starts the launcher.
+5. `buttons_init()` (BOOT) and `motion_init()` (the QMI8658, including measuring the gyroscope's offset). `app_main` returns; from then on everything happens in the LVGL task.
 
 **In the simulator** (`simulator/main.c`): opens the store file, creates an SDL window and a mouse input device, starts the UI, draws the round bezel on LVGL's system layer, applies `--app` and `--recents`, then loops on `lv_timer_handler()` and the B key. Everything is on one thread.
 

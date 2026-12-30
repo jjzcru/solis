@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | Microcontroller | ESP32-S3R8: 2 × 240 MHz, 512 KB SRAM, 8 MB octal PSRAM, Wi-Fi, Bluetooth LE | Everything | Yes |
 | Flash | 32 MB | Code, NVS, files | 8 MB app partition, 24 KB NVS |
-| Display | CO5300, 466 × 466 AMOLED, QSPI | The screen | Through the BSP |
+| Display | CO5300, 466 × 466 AMOLED, QSPI | The screen | Through the BSP; brightness from Settings |
 | Touch | CST9217, I2C | Touch | Through the BSP |
 | Motion | QMI8658 accelerometer + gyroscope, I2C | Tilt, turns, knocks | Yes, see [Motion and Buttons](Motion-and-Buttons.md) |
 | Power | AXP2101, I2C | Charging, battery level, PWR button | Not yet |

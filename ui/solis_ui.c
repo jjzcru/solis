@@ -1,8 +1,10 @@
 #include "solis_ui.h"
 #include "solis_launcher.h"
+#include "solis_settings.h"
 
 void solis_ui_init(void)
 {
+    solis_settings_apply(); /* saved brightness and time zone, before anything is shown */
     solis_launcher_start();
 }
 

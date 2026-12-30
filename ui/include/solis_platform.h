@@ -23,6 +23,17 @@ typedef struct {
 
 void solis_platform_status(solis_status_t *out);
 
+/* The firmware's version, from `git describe` at build time (e.g. "0.1.0-3-g27efee1"). */
+const char *solis_platform_version(void);
+
+/* Screen brightness, 1..100 percent. On the board it sets the panel; in the
+ * simulator it dims the window. */
+void solis_platform_set_brightness(int percent);
+
+/* The local time zone, as a POSIX TZ string ("CET-1CEST,M3.5.0/2,M10.5.0/3").
+ * Local time (solis_platform_status, localtime) follows it from then on. */
+void solis_platform_set_time_zone(const char *posix_tz);
+
 /* Free and total heap, in KB, for the recents screen. Returns false if unknown. */
 bool solis_platform_memory(uint32_t *free_kb, uint32_t *total_kb);
 
