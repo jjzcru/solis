@@ -3,7 +3,7 @@
 static void create(lv_obj_t *screen)
 {
     lv_obj_t *label = lv_label_create(screen);
-    lv_label_set_text(label, "Hello World");
+    lv_label_set_text(label, "Hello World!");
     lv_obj_center(label);
 }
 
