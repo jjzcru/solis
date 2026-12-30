@@ -13,6 +13,8 @@
 #include "iot_button.h"
 #include "qmi8658.h"
 
+#include "esp_timer.h"
+#include "power.h"
 #include "solis_log.h"
 #include "solis_platform.h"
 #include "solis_ui.h"
@@ -75,8 +77,21 @@ void solis_platform_status(solis_status_t *out)
     out->time_valid = local.tm_year + 1900 >= 2025;
     out->hour = local.tm_hour;
     out->minute = local.tm_min;
-    out->battery_percent = -1; /* until there's an AXP2101 driver */
-    out->charging = false;
+    /* The AXP2101, read at most every 2 s: the status bar asks often, and each
+     * read is three I2C transfers on the bus the touch panel shares. */
+    static power_state_t power = {.percent = -1};
+    static bool read_once;
+    static int64_t read_at_us;
+    int64_t now_us = esp_timer_get_time();
+    if (!read_once || now_us - read_at_us >= 2000000) {
+        read_once = true;
+        read_at_us = now_us;
+        if (!power_read(&power)) {
+            power = (power_state_t){.percent = -1};
+        }
+    }
+    out->battery_percent = power.percent;
+    out->charging = power.charging;
     out->wifi_level = -1; /* until there's Wi-Fi */
 }
 
@@ -234,6 +249,8 @@ void app_main(void)
         ESP_LOGE("solis", "display failed to start");
         return;
     }
+
+    power_init(); /* the I2C bus exists now (the BSP made it for touch); before the UI reads the battery */
 
     /* LVGL runs in its own task, so take its lock before touching the UI.
      * Despite the header comment, this returns ESP_OK rather than true. */

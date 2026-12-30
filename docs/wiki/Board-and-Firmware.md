@@ -11,7 +11,7 @@
 | Display | CO5300, 466 × 466 AMOLED, QSPI | The screen | Through the BSP; brightness from Settings |
 | Touch | CST9217, I2C | Touch | Through the BSP |
 | Motion | QMI8658 accelerometer + gyroscope, I2C | Tilt, turns, knocks | Yes, see [Motion and Buttons](Motion-and-Buttons.md) |
-| Power | AXP2101, I2C | Charging, battery level, PWR button | Not yet |
+| Power | AXP2101, I2C 0x34 | Charging, battery level, PWR button | Battery level and charging, read-only (`firmware/main/power.c`); PWR button not yet |
 | Real-time clock | Not named in the docs, I2C | Time while off | Not yet |
 | Audio | ES8311 (speaker out), ES7210 (2 mics in), I2S | Sound | Not yet |
 | Buttons | BOOT (GPIO0), PWR (AXP2101) | Input | BOOT yes, PWR not yet |
