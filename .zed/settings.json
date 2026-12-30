@@ -3,6 +3,11 @@
   "show_wrap_guides": true,
   "wrap_guides": [80, 120],
   "soft_wrap": "prefer_line",
+  // Zed treats .h files as C++, so both are listed.
+  "languages": {
+    "C": { "format_on_save": "on" },
+    "C++": { "format_on_save": "on" },
+  },
   "lsp": {
     "clangd": {
       "binary": {

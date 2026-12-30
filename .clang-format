@@ -7,3 +7,5 @@ BreakBeforeBraces: Linux
 AllowShortFunctionsOnASingleLine: None
 # Some headers depend on include order (see portal.c).
 SortIncludes: Never
+# Rewrapping comments scrambles tables and diagrams (see solis_portal.h).
+ReflowComments: false
