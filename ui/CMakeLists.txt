@@ -6,6 +6,8 @@ set(SOLIS_UI_SRCS
     launcher/launcher_recents.c
     launcher/launcher_gesture.c
     apps/apps.c
+    apps/face/face.c
+    apps/face/face_model.c
     apps/counter/counter.c
     apps/about/about.c
 )

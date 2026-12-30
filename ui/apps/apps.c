@@ -4,10 +4,12 @@
  *   3. Declare it and add it to the list below, in the order the launcher shows. */
 #include "solis_app.h"
 
+extern const solis_app_t face_app;
 extern const solis_app_t counter_app;
 extern const solis_app_t about_app;
 
 const solis_app_t *const solis_apps[] = {
+    &face_app,
     &counter_app,
     &about_app,
 };

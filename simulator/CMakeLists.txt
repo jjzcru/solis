@@ -44,3 +44,8 @@ enable_testing()
 add_executable(test_ui test_ui.c platform.c)
 target_link_libraries(test_ui PRIVATE solis_ui)
 add_test(NAME ui COMMAND test_ui)
+
+# The face's behaviour on its own: no display, no input.
+add_executable(test_face test_face.c)
+target_link_libraries(test_face PRIVATE solis_ui)
+add_test(NAME face COMMAND test_face)

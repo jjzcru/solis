@@ -341,10 +341,21 @@ dependencies:
       registry_url: https://components.espressif.com
       type: service
     version: 2.0.0
+  waveshare/qmi8658:
+    component_hash: 118f4688c681de653bfb8feaa8c8aeb7d54d50709e7213187c1836be2631cf17
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.3.2'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 2.0.3
 direct_dependencies:
 - idf
 - lvgl/lvgl
 - waveshare/esp32_s3_touch_amoled_1_75c
-manifest_hash: 988717ca9c84086fbe5dff51da1bd0f3b033204cb6061929f57830c16e1629f6
+- waveshare/qmi8658
+manifest_hash: 6b3c8fdfe5cd387e5282ff785cb46bd28bc39055fe82c319e54af1339266e120
 target: esp32s3
 version: 2.0.0

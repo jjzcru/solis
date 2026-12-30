@@ -2,7 +2,7 @@
 
 A tiny app launcher and apps for the [Waveshare ESP32-S3-Touch-AMOLED-1.75C](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C), built with ESP-IDF and LVGL.
 
-It has a launcher modelled on [ESP-Brookesia](https://github.com/espressif/esp-brookesia)'s Phone system, adapted to the round screen, and two starter apps: Counter and About.
+It has a launcher modelled on [ESP-Brookesia](https://github.com/espressif/esp-brookesia)'s Phone system, adapted to the round screen, and three apps: Face (eyes that follow the motion sensor), Counter and About.
 
 - **Home:** a status bar (Wi-Fi, clock, battery) over pages of app icons, 2 × 2 per page; swipe left and right between pages.
 - **Apps keep running** in the background when you leave them, up to four at a time.
@@ -27,7 +27,7 @@ cmake -G Ninja -B build
 cmake --build build && ./build/solis_sim
 ```
 
-The mouse acts as touch. Run the tests with `ctest --test-dir build`. Start in an app with `./build/solis_sim --app counter` (repeat `--app` to have several running, add `--recents` to open recents), and save the screen with `--screenshot out.bmp`.
+The mouse acts as touch, and the keyboard stands in for the motion sensor (click the window first): the **arrow keys** tilt the watch, **Q**/**E** spin it, and **space** knocks it. Run the tests with `ctest --test-dir build`. Start in an app with `./build/solis_sim --app counter` (repeat `--app` to have several running, add `--recents` to open recents), and save the screen with `--screenshot out.bmp`.
 
 ### Hot reload
 
@@ -66,6 +66,19 @@ lv_label_set_text(icon, SOLIS_ICON_TIMER);              /* or SOLIS_ICON_TIMER_F
 The name is the icon's name on phosphoricons.com in capitals, with `-` as `_`: `hand-tap` is `SOLIS_ICON_HAND_TAP`. For an app's launcher icon, set `.icon = SOLIS_ICON_…`.
 
 Only icons that the code uses are built in. On every build, `tools/icons/generate.mjs` scans `ui/` for `SOLIS_ICON_…` names (outside comments) and generates one LVGL font per size containing just those; the linker then drops any size nothing uses. Stop using an icon and it's gone from the next build. This needs Node.js; the first configure installs the pinned npm packages into `tools/icons/node_modules`. To add a size, add it to `SOLIS_ICON_SIZES` in `ui/CMakeLists.txt`.
+
+## Animating with springs
+
+`ui/include/solis_spring.h` is a damped spring: a value that chases a target and settles, with a little overshoot or none. Animating with springs instead of fixed durations is what makes motion feel physical. Changing the target mid-flight just bends the motion, and kicking the velocity makes it wobble.
+
+```c
+solis_spring_t pupil = solis_spring(0, 14, 0.45f);  /* start, frequency (rad/s), damping */
+pupil.target = tilt;                                /* every frame: set where it should go */
+solis_spring_step(&pupil, dt);                      /* ...and step it */
+lv_obj_set_x(obj, (int32_t)(pupil.value * 40));
+```
+
+Frequency is how quickly it responds (about 6 is slow, 20 snappy); damping 1 settles without overshoot, lower bounces. The Face app (`ui/apps/face/`) is the worked example: its behaviour is plain C in `face_model.c`, tested in `simulator/test_face.c`, and `face.c` only draws it.
 
 ## Adding an app
 

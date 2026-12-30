@@ -44,14 +44,18 @@ solis/
 │   │   └── launcher_internal.h  shared between those files only
 │   └── apps/
 │       ├── apps.c            the registry: which apps exist, in launcher order
+│       ├── face/face.c       draws the face
+│       ├── face/face_model.c the face's behaviour: springs driven by motion
 │       ├── counter/counter.c
 │       └── about/about.c
 ├── simulator/                Mac host
 │   ├── CMakeLists.txt        solis_sim, solis_sim_hot, test_ui
 │   ├── main.c                SDL window, command-line options, main loop
 │   ├── hot_reload.h          loading and reloading ui/ as a library
-│   ├── platform.c            solis_platform.h with stand-in values
+│   ├── platform.c            solis_platform.h with stand-in values (keyboard as motion)
+│   ├── sim_platform.h        lets tests set the stand-ins
 │   ├── test_ui.c             drives the UI with a fake touchscreen
+│   ├── test_face.c           the face model's behaviour, without drawing
 │   └── lv_conf.h             LVGL configuration for the Mac
 ├── firmware/                 ESP-IDF project for the board
 │   ├── CMakeLists.txt        adds ../ui as a component
@@ -78,6 +82,7 @@ solis/
 | `solis_platform_name()` | `"ESP32-S3"` | `"simulator"` |
 | `solis_platform_status()` | Local time from the system clock (invalid until something sets it), battery and Wi-Fi hidden until there are drivers | The Mac's clock, 80% battery, full Wi-Fi |
 | `solis_platform_memory()` | `heap_caps_get_free_size` / `_total_size` | `false`: the Mac's memory says nothing about the board's |
+| `solis_platform_motion()` | The QMI8658 (accelerometer and gyroscope) through Waveshare's `qmi8658` driver, rotated into screen axes | A pretend watch tilted and spun with the keyboard; tests can set the readings with `sim_motion_override` (`simulator/sim_platform.h`) |
 
 The linker picks the implementation: the firmware links `main.c`, the simulator builds link `platform.c`. There's no runtime switching and no function-pointer table, so the board pays nothing for the abstraction.
 
@@ -221,6 +226,17 @@ The contract:
 
 Step-by-step instructions for adding an app are in the [README](../README.md#adding-an-app).
 
+## Motion and the Face app
+
+**Axes.** `solis_platform_motion` reports in screen axes: x right, y down, z out of the screen. Acceleration is in g and includes gravity (face up reads `az = +1`; tilting the right edge down makes `ax` negative). Rotation is in degrees per second, right-handed. On the board, the QMI8658 sits rotated, so `firmware/main/main.c` maps sensor −Y to screen x, −X to y and −Z to z, the same mapping Waveshare's `04_Immersive_block` example uses, and logs one reading at boot to check it.
+
+**Springs.** `ui/include/solis_spring.h` is a damped spring, header only. `solis_spring_step_all` splits a frame into steps of at most 1/240 s and caps a late frame at 0.1 s, so stiff springs stay stable.
+
+**The face** (`ui/apps/face/`) is split in two:
+
+- `face_model.c` is pure C. Each feature is a spring with its own character: pupils are lively (frequency 14, damping 0.45), lids fast and firm (45, 1.0), mood slow and smooth (5, 0.9), dizziness slower still (3, 1.0), the poke wobble jelly-like (16, 0.3). The inputs only set targets: tilt sets where the pupils go (downhill), the gyroscope adds to their velocity (flinging them along a turn), a spin over 150 °/s sets dizzy (pupils orbit), a jolt more than 0.7 g from 1 g sets surprised (wide eyes, small pupils, an "o" mouth), a timer blinks, and a tap cycles happy, neutral, sad.
+- `face.c` draws the pose with plain LVGL shapes (no vector engine): white eyes that clip their contents, pupils, black lids sliding and tilting over them, a round lower lid for smiling eyes, and an `lv_line` mouth bent into a parabola. A 16 ms timer steps the model, and objects are only touched when their pixels change, so a resting face costs no redraws. The timer stops while the app is in the background.
+
 ## Memory (board)
 
 | Setting | Why |
@@ -282,6 +298,7 @@ cmake --build build-asan && ./build-asan/test_ui
 | --- | --- |
 | Add an app | `ui/apps/<id>/<id>.c`, `ui/CMakeLists.txt` (`SOLIS_UI_SRCS`), `ui/apps/apps.c` |
 | Give the UI access to hardware or the OS | `ui/include/solis_platform.h`, `firmware/main/` (real), `simulator/platform.c` (stand-in) |
+| Animate something physically | `solis_spring_t` from `ui/include/solis_spring.h`; see the Face app |
 | Change how navigation works | `ui/launcher/launcher.c` (state), `launcher_gesture.c` (input) |
 | Change how home or recents look | `ui/launcher/launcher_home.c`, `launcher_recents.c` |
 | Use an icon | `SOLIS_ICON_<NAME>` with a `solis_icons_<size>` font; nothing else to register |

@@ -32,7 +32,7 @@ static void create(lv_obj_t *screen)
     lv_obj_add_event_cb(button, on_tap, LV_EVENT_CLICKED, count);
 
     lv_obj_t *label = lv_label_create(button);
-    lv_label_set_text(label, "Tap me!");
+    lv_label_set_text(label, "Tap me");
     lv_obj_center(label);
 
     lv_obj_t *reset_button = lv_button_create(screen);
@@ -44,7 +44,7 @@ static void create(lv_obj_t *screen)
     lv_obj_add_event_cb(reset_button, on_reset, LV_EVENT_CLICKED, count);
 
     lv_obj_t *reset_label = lv_label_create(reset_button);
-    lv_label_set_text(reset_label, "Clear");
+    lv_label_set_text(reset_label, "Reset");
     lv_obj_center(reset_label);
 }
 
