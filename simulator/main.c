@@ -3,6 +3,7 @@
 
 #include <SDL2/SDL.h>
 
+#include "sim_platform.h"
 #include "solis_launcher.h"
 #include "solis_ui.h"
 
@@ -144,6 +145,8 @@ static int usage(void)
 
 int main(int argc, char **argv)
 {
+    sim_store_open(SOLIS_SIM_STORE);
+
     if (!ui_load()) {
         return 1;
     }

@@ -53,13 +53,16 @@ solis/
 │   ├── main.c                SDL window, command-line options, main loop
 │   ├── hot_reload.h          loading and reloading ui/ as a library
 │   ├── platform.c            solis_platform.h with stand-in values (keyboard as motion)
+│   ├── store.c               solis_store.h in a file
 │   ├── sim_platform.h        lets tests set the stand-ins
 │   ├── test_ui.c             drives the UI with a fake touchscreen
 │   ├── test_face.c           the face model's behaviour, without drawing
+│   ├── test_store.c          the key-value store, including its file
 │   └── lv_conf.h             LVGL configuration for the Mac
 ├── firmware/                 ESP-IDF project for the board
 │   ├── CMakeLists.txt        adds ../ui as a component
 │   ├── main/main.c           app_main and solis_platform.h for the board
+│   ├── main/store.c          solis_store.h on NVS
 │   ├── main/idf_component.yml  the Waveshare BSP dependency
 │   ├── sdkconfig.defaults    chip, flash, PSRAM, LVGL options
 │   └── partitions.csv
@@ -82,6 +85,8 @@ solis/
 | `solis_platform_name()` | `"ESP32-S3"` | `"simulator"` |
 | `solis_platform_status()` | Local time from the system clock (invalid until something sets it), battery and Wi-Fi hidden until there are drivers | The Mac's clock, 80% battery, full Wi-Fi |
 | `solis_platform_memory()` | `heap_caps_get_free_size` / `_total_size` | `false`: the Mac's memory says nothing about the board's |
+| `solis_log()` (`solis_log.h`, used through `SOLIS_LOGI` and friends) | Formats the message and passes it to `ESP_LOGx`, so it gets ESP-IDF's format, colours and level filtering, out of the USB-C port | Prints the same format and colours to stderr |
+| `solis_store_*()` (`solis_store.h`) | NVS, in `firmware/main/store.c` | A table saved to `<build>/solis-store.txt` after every change, in `simulator/store.c`; tests keep it in memory (`sim_store_open`) |
 | `solis_platform_motion()` | The QMI8658 (accelerometer and gyroscope) through Waveshare's `qmi8658` driver, rotated into screen axes | A pretend watch tilted and spun with the keyboard; tests can set the readings with `sim_motion_override` (`simulator/sim_platform.h`) |
 
 The linker picks the implementation: the firmware links `main.c`, the simulator builds link `platform.c`. There's no runtime switching and no function-pointer table, so the board pays nothing for the abstraction.
@@ -237,6 +242,16 @@ Step-by-step instructions for adding an app are in the [README](../README.md#add
 
 - `face_model.c` is pure C. Each feature is a spring with its own character: pupils are lively (frequency 14, damping 0.45), lids fast and firm (45, 1.0), mood slow and smooth (5, 0.9), dizziness slower still (3, 1.0), the poke wobble jelly-like (16, 0.3). The inputs only set targets: tilt sets where the pupils go (downhill), the gyroscope adds to their velocity (flinging them along a turn), a spin over 150 °/s sets dizzy (pupils orbit), a jolt more than 0.7 g from 1 g sets surprised (wide eyes, small pupils, an "o" mouth), a timer blinks, and a tap cycles happy, neutral, sad.
 - `face.c` draws the pose with plain LVGL shapes (no vector engine): white eyes that clip their contents, pupils, black lids sliding and tilting over them, a round lower lid for smiling eyes, and an `lv_line` mouth bent into a parabola. A 16 ms timer steps the model, and objects are only touched when their pixels change, so a resting face costs no redraws. The timer stops while the app is in the background.
+
+## Storage
+
+`solis_store.h` is a key-value store: integers, strings and blobs, in namespaces. Like the platform functions, it has one implementation per host.
+
+- **Sharing.** Each app writes under its own namespace, its id, and anyone can read anything. Counter saves `counter/taps`; Face reads it and shows it. `SOLIS_STORE_SHARED` (`"shared"`) is for values no single app owns. Writes aren't restricted by code, only by this convention.
+- **When to save.** On `pause` and `destroy`, not on every change: flash wears with writes, and pausing is exactly when another app may start reading. Counter does this. Something that must never be lost, such as a purchase or a setting, can save immediately.
+- **Board.** NVS in the `nvs` partition (24 KB, room for several hundred small values), mounted by `store_init()` in `app_main` before the UI starts, because apps load their state in `create`. NVS spreads writes to even out wear, and a write either completes or doesn't happen. If the partition is full or from a newer format, it's erased rather than left unusable.
+- **Simulator.** An in-memory table written to `<build>/solis-store.txt` (through a temporary file and a rename) after every change. Both `solis_sim` and `solis_sim_hot` use it, and it survives hot reloads because it's host code. It follows NVS's rules: names up to 15 characters, one type per key.
+- **Larger data**, such as history or logs, belongs in a filesystem partition (LittleFS) or a time-series store (FlashDB), not NVS. Neither exists yet.
 
 ## Hardware buttons
 

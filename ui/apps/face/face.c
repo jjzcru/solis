@@ -7,6 +7,7 @@
 #include "face_model.h"
 #include "solis_app.h"
 #include "solis_platform.h"
+#include "solis_store.h"
 #include "solis_ui.h"
 
 #define FRAME_MS 16
@@ -39,6 +40,18 @@ static lv_obj_t *mouth;
 static lv_point_precise_t mouth_points[MOUTH_POINTS];
 static lv_timer_t *timer;
 static uint32_t last_tick;
+static lv_obj_t *taps_label;
+
+/* Reads another app's saved value: Counter stores its count as "counter"/"taps". */
+static void show_counter_taps(void)
+{
+    int32_t taps;
+    if (solis_store_get_i32("counter", "taps", &taps)) {
+        lv_label_set_text_fmt(taps_label, "Counter: %d %s", (int)taps, taps == 1 ? "tap" : "taps");
+    } else {
+        lv_label_set_text(taps_label, "Counter: no taps yet");
+    }
+}
 
 /* ---- drawing ---- */
 
@@ -206,7 +219,13 @@ static void create(lv_obj_t *screen)
     lv_obj_set_style_text_font(hint, &lv_font_montserrat_16, 0);
     lv_obj_set_style_text_color(hint, lv_color_hex(0x8E8E93), 0);
     lv_label_set_text(hint, "Tilt me, spin me, tap me");
-    lv_obj_align(hint, LV_ALIGN_CENTER, 0, 165);
+    lv_obj_align(hint, LV_ALIGN_CENTER, 0, 180);
+
+    taps_label = lv_label_create(screen);
+    lv_obj_set_style_text_font(taps_label, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_color(taps_label, lv_color_hex(0x8E8E93), 0);
+    lv_obj_align(taps_label, LV_ALIGN_CENTER, 0, 152);
+    show_counter_taps();
     lv_anim_t a;
     lv_anim_init(&a);
     lv_anim_set_var(&a, hint);
@@ -224,6 +243,7 @@ static void create(lv_obj_t *screen)
 static void destroy(void)
 {
     stop_timer();
+    taps_label = NULL; /* deleted with the screen */
 }
 
 /* In the background, stop reading the sensor and redrawing. */
@@ -232,8 +252,10 @@ static void pause_app(void)
     stop_timer();
 }
 
+/* Coming back: Counter may have changed its count meanwhile. */
 static void resume_app(void)
 {
+    show_counter_taps();
     start_timer();
 }
 

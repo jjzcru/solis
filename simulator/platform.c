@@ -1,10 +1,30 @@
 #include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
 #include <time.h>
+#include <unistd.h>
 
 #include <SDL2/SDL.h>
 
 #include "sim_platform.h"
+#include "solis_log.h"
 #include "solis_platform.h"
+
+/* solis_log.h: the same format as the board's ESP-IDF logs, coloured the same
+ * way, on stderr. The time is milliseconds since the simulator started. */
+void solis_log(solis_log_level_t level, const char *tag, const char *format, ...)
+{
+    static const char letters[] = {'E', 'W', 'I', 'D'};
+    static const char *const colours[] = {"\033[0;31m", "\033[0;33m", "\033[0;32m", ""};
+    bool colour = isatty(fileno(stderr)) && level != SOLIS_LOG_DEBUG;
+
+    fprintf(stderr, "%s%c (%u) %s: ", colour ? colours[level] : "", letters[level], (unsigned)SDL_GetTicks(), tag);
+    va_list args;
+    va_start(args, format);
+    vfprintf(stderr, format, args);
+    va_end(args);
+    fprintf(stderr, "%s\n", colour ? "\033[0m" : "");
+}
 
 const char *solis_platform_name(void)
 {

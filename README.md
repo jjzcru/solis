@@ -67,6 +67,37 @@ The name is the icon's name on phosphoricons.com in capitals, with `-` as `_`: `
 
 Only icons that the code uses are built in. On every build, `tools/icons/generate.mjs` scans `ui/` for `SOLIS_ICON_…` names (outside comments) and generates one LVGL font per size containing just those; the linker then drops any size nothing uses. Stop using an icon and it's gone from the next build. This needs Node.js; the first configure installs the pinned npm packages into `tools/icons/node_modules`. To add a size, add it to `SOLIS_ICON_SIZES` in `ui/CMakeLists.txt`.
 
+## Logging
+
+Any code in `ui/` can log with `ui/include/solis_log.h`:
+
+```c
+#include "solis_log.h"
+
+SOLIS_LOGI("counter", "tap: %d", (int)taps);   /* also SOLIS_LOGE, SOLIS_LOGW, SOLIS_LOGD */
+```
+
+prints `I (12345) counter: tap: 7`: the level, milliseconds since start, the tag and the message. On the board it goes through ESP-IDF's logging, out of the USB-C port; watch it with `idf.py -p /dev/cu.usbmodem1101 monitor` or the **Firmware: monitor** task (close the monitor before flashing). In the simulator it prints to the terminal running it. Debug lines (`SOLIS_LOGD`) are hidden on the board unless the log level is raised in `menuconfig`. Log events, not every frame: a log line costs about a millisecond on the board.
+
+## Saving data
+
+`ui/include/solis_store.h` is a key-value store that survives closing an app and rebooting. Each app writes under its own namespace, named after its id, and any app can read any namespace:
+
+```c
+#include "solis_store.h"
+
+/* Counter, when it goes to the background or closes: */
+solis_store_set_i32("counter", "taps", taps);
+
+/* Counter, when it opens; or any other app (Face shows it): */
+int32_t taps;
+if (!solis_store_get_i32("counter", "taps", &taps)) {
+    taps = 0;  /* never saved */
+}
+```
+
+There are integers, strings and blobs (small structs: put a version number in them), and `solis_store_erase`. Names are at most 15 characters, and a key keeps the type it was first saved with. Flash wears with writes, so save when something meaningful happens, such as an app pausing or closing, not on every tap. On the board the store is NVS, ESP-IDF's key-value store in flash; in the simulator it's `build/solis-store.txt`, which you can read, edit or delete.
+
 ## Animating with springs
 
 `ui/include/solis_spring.h` is a damped spring: a value that chases a target and settles, with a little overshoot or none. Animating with springs instead of fixed durations is what makes motion feel physical. Changing the target mid-flight just bends the motion, and kicking the velocity makes it wobble.

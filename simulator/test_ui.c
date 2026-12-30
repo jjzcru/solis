@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "solis_launcher.h"
+#include "solis_store.h"
 #include "solis_ui.h"
 #include "src/display/lv_display_private.h"
 
@@ -311,6 +312,35 @@ int main(void)
     solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_CLICK);
     settle();
     CHECK(solis_launcher_current() == NULL);
+    solis_launcher_close_all();
+    settle();
+
+    /* Counter keeps its count in the store: it loads it when it opens... */
+    CHECK(solis_store_set_i32("counter", "taps", 41));
+    CHECK(tap_text("Counter"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Taps: 41"));
+    tap(center, center);
+    CHECK(has_label(lv_screen_active(), "Taps: 42"));
+    /* ...saves it when it goes to the background... */
+    swipe_home();
+    settle();
+    int32_t saved = 0;
+    CHECK(solis_store_get_i32("counter", "taps", &saved) && saved == 42);
+    /* ...so another app can read it: Face shows Counter's count. */
+    CHECK(tap_text("Face"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Counter: 42 taps"));
+    /* And when Counter changes it, Face shows the new count when it comes back. */
+    solis_launcher_open(&counter_app);
+    settle();
+    tap(center, center);
+    solis_launcher_close(&counter_app); /* closing saves too */
+    settle();
+    CHECK(solis_store_get_i32("counter", "taps", &saved) && saved == 43);
+    CHECK(tap_text("Face"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Counter: 43 taps"));
     solis_launcher_close_all();
     settle();
 

@@ -1,3 +1,5 @@
+#include <stdarg.h>
+#include <stdio.h>
 #include <time.h>
 
 #include "bsp/esp-bsp.h"
@@ -10,8 +12,36 @@
 #include "iot_button.h"
 #include "qmi8658.h"
 
+#include "solis_log.h"
 #include "solis_platform.h"
 #include "solis_ui.h"
+#include "store.h"
+
+/* solis_log.h: format the message, then hand it to ESP-IDF's logging, which adds
+ * the level letter, timestamp and colour, and applies the log level settings. */
+void solis_log(solis_log_level_t level, const char *tag, const char *format, ...)
+{
+    char message[256];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(message, sizeof message, format, args);
+    va_end(args);
+
+    switch (level) {
+    case SOLIS_LOG_ERROR:
+        ESP_LOGE(tag, "%s", message);
+        break;
+    case SOLIS_LOG_WARN:
+        ESP_LOGW(tag, "%s", message);
+        break;
+    case SOLIS_LOG_INFO:
+        ESP_LOGI(tag, "%s", message);
+        break;
+    case SOLIS_LOG_DEBUG:
+        ESP_LOGD(tag, "%s", message);
+        break;
+    }
+}
 
 const char *solis_platform_name(void)
 {
@@ -180,6 +210,8 @@ static void buttons_init(void)
 
 void app_main(void)
 {
+    store_init(); /* before the UI: apps load their saved state when they open */
+
     if (!bsp_display_start()) {
         ESP_LOGE("solis", "display failed to start");
         return;
