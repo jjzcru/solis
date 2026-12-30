@@ -43,7 +43,14 @@ Why the page opens by itself: it's a *captive portal*, made of three parts.
 | A DNS server that answers every name with the watch | `dns_server.c`, from ESP-IDF's captive portal example | A phone's connectivity check (`captive.apple.com`, `connectivitycheck.gstatic.com`) reaches the watch |
 | A redirect for unknown paths | `ui/portal/solis_portal.c` | That check gets `303 See Other` to `/`, with a body (iOS needs one), so the phone shows the page |
 
-The page and its routes are in `ui/portal/solis_portal.c`, shared by the board and the simulator:
+**The page** is `ui/portal/page.html`, styled after iOS Settings: a large title, inset grouped lists, a sheet with Cancel and Join for the password, the system font and colours, light and dark mode, Apple's spinner, and Phosphor icons (the same ones the watch shows). It's responsive from a 320 px phone to a desktop window (the column stops at 600 px) and respects notches and home indicators (`env(safe-area-inset-*)`).
+
+- **Edit the HTML file directly.** `ui/portal/embed.cmake` turns it into a C array (`solis_portal_page`) for both the firmware and the simulator, and re-embeds it when it changes.
+- **It must be self-contained**: the phone has no internet while it's on the hotspot, so no fonts, scripts or images from elsewhere.
+- **Icons** live inside it, between the `phosphor:begin` and `phosphor:end` markers. To change them, edit the list in `tools/icons/portal_sprite.py` and run `python3 tools/icons/portal_sprite.py`.
+- Try it in the simulator: Settings → Wi-Fi → Set up from phone, then open http://localhost:8080 (a phone-sized browser window, or your browser's device mode).
+
+The routes are in `ui/portal/solis_portal.c`, shared by the board and the simulator:
 
 | Route | Does |
 | --- | --- |

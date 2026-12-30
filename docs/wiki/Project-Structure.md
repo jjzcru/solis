@@ -18,7 +18,8 @@ solis/
 │   │   └── solis_chime.h       the chime's samples, shared by board and simulator
 │   ├── solis_ui.c              entry points: applies settings, starts the launcher
 │   ├── settings/solis_settings.c
-│   ├── portal/solis_portal.c   the phone setup page and its routes; built by the platforms, not into the UI library
+│   ├── portal/                 the phone setup page: page.html (the source), embed.cmake (into C),
+│   │                           solis_portal.c (its routes); built by the platforms, not into the UI library
 │   ├── launcher/
 │   │   ├── launcher.c          running apps, which view is showing, transitions, buttons
 │   │   ├── launcher_home.c     status bar and pages of app icons
@@ -56,7 +57,8 @@ solis/
 │   └── .clangd                 lets clangd read the firmware's compile commands
 ├── tools/
 │   ├── dev/sim.sh, fw.sh       the tasks every editor runs
-│   └── icons/                  generates the icon fonts from Phosphor (Node.js)
+│   └── icons/                  generates the icon fonts from Phosphor (Node.js), and the setup page's
+│                               icons (portal_sprite.py)
 ├── docs/wiki/                  this wiki (published by .github/workflows/wiki.yml)
 ├── .github/workflows/          the wiki sync
 ├── .vscode/                    VS Code tasks, debug configs, IntelliSense
@@ -74,6 +76,7 @@ Generated and ignored: `build/` (root), `simulator/build*/`, `firmware/build/`, 
 | Save data, or read another app's | `solis_store.h`. See [Storage](Storage.md) |
 | Animate something physically | `solis_spring.h`. See [Springs and the Face App](Springs-and-Face.md) |
 | Use an icon | `SOLIS_ICON_<NAME>` with a `solis_icons_<size>` font; nothing to register. See [Icons](Icons.md) |
+| Change the phone setup page | Edit `ui/portal/page.html`; it's embedded on the next build. See [Wi-Fi and Sound](Wi-Fi-and-Sound.md#set-up-from-phone) |
 | Add an icon size | `SOLIS_ICON_SIZES` in `ui/CMakeLists.txt` |
 | Change how navigation works | `ui/launcher/launcher.c` (state), `launcher_gesture.c` (input) |
 | Change how home or recents look | `ui/launcher/launcher_home.c`, `launcher_recents.c` |

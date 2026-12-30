@@ -4,86 +4,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The page. Network names come from anyone nearby, so the script only ever
- * puts them in the page with textContent, never as HTML. */
-static const char page[] =
-    "<!doctype html><html lang=en><head><meta charset=utf-8>"
-    "<meta name=viewport content='width=device-width,initial-scale=1'>"
-    "<title>Solis Wi-Fi setup</title><style>"
-    ":root{color-scheme:dark;--bg:#1a1a1a;--card:#2c2c2e;--line:#3a3a3c;--text:#fff;--sub:#8e8e93;"
-    "--accent:#0a84ff;--bad:#ff453a;--good:#30d158}"
-    "*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);"
-    "font:17px/1.4 -apple-system,system-ui,sans-serif}"
-    "main{max-width:440px;margin:0 auto;padding:28px 16px 48px}"
-    "h1{font-size:30px;margin:0}h2{font-size:15px;font-weight:600;color:var(--sub);margin:0;"
-    "text-transform:uppercase;letter-spacing:.04em}.sub{color:var(--sub);margin:4px 0 24px}"
-    ".head{display:flex;justify-content:space-between;align-items:center;margin:0 4px 8px}"
-    "ul{list-style:none;margin:0 0 12px;padding:0;background:var(--card);border-radius:14px;overflow:hidden}"
-    "li+li{border-top:1px solid var(--line)}li.muted{padding:16px;color:var(--sub)}"
-    "button{font:inherit;color:inherit;border:0;cursor:pointer}"
-    ".net{display:flex;width:100%;justify-content:space-between;gap:12px;padding:16px;background:none;text-align:left}"
-    ".net:active{background:var(--line)}.name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}"
-    ".meta{color:var(--sub);white-space:nowrap}.link{background:none;color:var(--accent);padding:8px 4px}"
-    "label{display:block;color:var(--sub);font-size:15px;margin:16px 4px 6px}"
-    "input[type=text],input[type=password]{display:block;width:100%;margin-top:6px;padding:14px;font:inherit;"
-    "color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:12px}"
-    "input:focus{outline:2px solid var(--accent);border-color:transparent}"
-    ".check{display:flex;gap:8px;align-items:center;color:var(--text)}"
-    "#go{display:block;width:100%;margin-top:24px;padding:15px;border-radius:12px;background:var(--accent);"
-    "font-weight:600}#go:disabled{opacity:.5}#msg{min-height:1.4em;margin:16px 4px}.bad{color:var(--bad)}"
-    ".ok{color:var(--good)}"
-    "</style></head><body><main>"
-    "<h1>Solis</h1><p class=sub>Choose the Wi-Fi network for your watch.</p>"
-    "<section id=pick><div class=head><h2>Networks</h2>"
-    "<button id=again class=link>Search again</button></div>"
-    "<ul id=list><li class=muted>Searching...</li></ul>"
-    "<button id=other class=link>Other network...</button></section>"
-    "<form id=join hidden><button type=button id=back class=link>&lsaquo; Networks</button>"
-    "<label>Network<input type=text id=ssid maxlength=32 autocomplete=off autocapitalize=none "
-    "spellcheck=false required></label>"
-    "<label id=pwrow>Password<input type=password id=pw maxlength=63 autocomplete=off "
-    "autocapitalize=none spellcheck=false></label>"
-    "<label class=check><input type=checkbox id=show> Show password</label>"
-    "<button id=go type=submit>Join</button><p id=msg role=status></p></form>"
-    "<section id=done hidden><h1 class=ok>Connected</h1><p>Your watch joined <b id=joined></b> and saved it. "
-    "The setup network closes in a few seconds; your phone will go back to its usual Wi-Fi.</p></section>"
-    "</main><script>"
-    "const $=id=>document.getElementById(id);let wanted='';"
-    "function bars(r){return r>-60?'\\u2582\\u2584\\u2586':r>-70?'\\u2582\\u2584':'\\u2582'}"
-    "function msg(t,bad){$('msg').textContent=t;$('msg').className=bad?'bad':''}"
-    "function render(d){const ul=$('list');ul.textContent='';"
-    "if(!d.networks.length){const li=document.createElement('li');li.className='muted';"
-    "li.textContent=d.scanning?'Searching...':'No networks found';ul.append(li)}"
-    "for(const n of d.networks){const li=document.createElement('li'),b=document.createElement('button'),"
-    "a=document.createElement('span'),m=document.createElement('span');b.className='net';a.className='name';"
-    "m.className='meta';a.textContent=n.ssid;m.textContent=(n.secure?'\\ud83d\\udd12 ':'')+bars(n.rssi);"
-    "b.append(a,m);b.onclick=()=>choose(n.ssid,n.secure);li.append(b);ul.append(li)}}"
-    "async function load(){try{const d=await(await fetch('/networks',{cache:'no-store'})).json();render(d);"
-    "if(d.scanning)setTimeout(load,1000)}catch(e){setTimeout(load,2000)}}"
-    "function choose(ssid,secure){$('pick').hidden=true;$('join').hidden=false;$('ssid').value=ssid;"
-    "$('ssid').readOnly=ssid!=='';$('pwrow').hidden=!secure;$('pw').value='';msg('');$('go').disabled=false;"
-    "(ssid===''?$('ssid'):secure?$('pw'):$('go')).focus()}"
-    "$('other').onclick=()=>choose('',true);"
-    "$('back').onclick=()=>{$('join').hidden=true;$('pick').hidden=false};"
-    "$('again').onclick=async()=>{await fetch('/scan',{method:'POST'}).catch(()=>{});"
-    "$('list').innerHTML='<li class=muted>Searching...</li>';setTimeout(load,500)};"
-    "$('show').onchange=e=>{$('pw').type=e.target.checked?'text':'password'};"
-    "$('join').onsubmit=async e=>{e.preventDefault();const ssid=$('ssid').value,"
-    "pw=$('pwrow').hidden?'':$('pw').value;"
-    "if(pw&&pw.length<8){msg('Wi-Fi passwords have 8 to 63 characters.',true);return}"
-    "$('go').disabled=true;msg('Joining '+ssid+'...');"
-    "try{const r=await fetch('/join',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},"
-    "body:new URLSearchParams({ssid,password:pw})}),d=await r.json();"
-    "if(!r.ok){msg(d.error,true);$('go').disabled=false;return}wanted=ssid;setTimeout(poll,1000)}"
-    "catch(e){msg(\"Couldn't reach the watch. Is your phone still on its network?\",true);"
-    "$('go').disabled=false}};"
-    "async function poll(){try{const d=await(await fetch('/status',{cache:'no-store'})).json();"
-    "if(d.ssid===wanted&&d.state==='connected'){$('join').hidden=true;$('done').hidden=false;"
-    "$('joined').textContent=wanted;return}"
-    "if(d.ssid===wanted&&d.state==='failed'){msg(\"Couldn't join \"+wanted+'. Check the password and try again.',"
-    "true);$('go').disabled=false;return}}catch(e){}setTimeout(poll,1000)}"
-    "load();"
-    "</script></body></html>";
+/* The page, from page.html (embedded by embed.cmake). */
+extern const char solis_portal_page[];
+extern const unsigned solis_portal_page_size;
 
 static const char redirect_body[] = "Redirecting to the Solis setup page";
 
@@ -192,8 +115,8 @@ void solis_portal_handle(const char *method, const char *path, const char *body,
         out->status = 200;
         out->reason = "OK";
         out->type = "text/html; charset=utf-8";
-        out->body = page;
-        out->length = sizeof page - 1;
+        out->body = solis_portal_page;
+        out->length = solis_portal_page_size;
         return;
     }
     if (get && strcmp(route, "/networks") == 0) {
