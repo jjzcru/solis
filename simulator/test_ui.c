@@ -7,6 +7,7 @@
 
 #include "sim_platform.h"
 #include "solis_launcher.h"
+#include "solis_screen.h"
 #include "solis_settings.h"
 #include "solis_store.h"
 #include "solis_ui.h"
@@ -24,8 +25,11 @@ static lv_point_t touch_point;
 
 static uint32_t tick(void) { return now_ms; }
 
+static uint32_t flushes; /* how many times something was drawn to the display */
+
 static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *data)
 {
+    flushes++;
     (void)area;
     (void)data;
     lv_display_flush_ready(display);
@@ -204,6 +208,11 @@ int main(void)
 
     solis_ui_init();
     settle();
+    /* The screen turns off after 30 s without a touch by default. Most of these
+     * tests wait longer than that in simulated time, so it's off ("Never")
+     * except in the tests of the screen itself. */
+    CHECK(solis_settings_screen_timeout() == SOLIS_SETTINGS_DEFAULT_SCREEN_TIMEOUT);
+    solis_settings_set_screen_timeout(0);
     const uint32_t screens_at_home = screen_count();
     const uint32_t timers_at_home = timer_count();
 
@@ -361,6 +370,109 @@ int main(void)
     solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_CLICK);
     settle();
     CHECK(solis_launcher_current() == NULL);
+    solis_launcher_close_all();
+    settle();
+
+    /* A PWR click turns the screen off, like a phone's side button: the light
+     * goes off, drawing stops, and the app keeps its place. */
+    solis_launcher_open(&about_app);
+    settle();
+    uint32_t layer_children = lv_obj_get_child_count(lv_layer_sys());
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    CHECK(!solis_screen_is_on() && !sim_screen_on());
+    CHECK(!lv_display_is_invalidation_enabled(NULL));
+    CHECK(solis_launcher_current() == &about_app);
+    /* While it's off, a BOOT press only wakes it: a click doesn't go home. */
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_CLICK);
+    CHECK(solis_screen_is_on() && sim_screen_on());
+    CHECK(lv_display_is_invalidation_enabled(NULL));
+    settle();
+    CHECK(solis_launcher_current() == &about_app);
+    CHECK(lv_obj_get_child_count(lv_layer_sys()) == layer_children); /* nothing left behind */
+    /* A PWR click turns it off and the next one on again. */
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    CHECK(!solis_screen_is_on());
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    CHECK(solis_screen_is_on());
+    CHECK(solis_launcher_current() == &about_app);
+    solis_launcher_close_all();
+    settle();
+    /* PWR never reaches apps: in Counter, its long press doesn't reset the count
+     * (BOOT's would) and its double click doesn't open recents. */
+    CHECK(tap_text("Counter"));
+    settle();
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_CLICK);
+    CHECK(!has_label(lv_screen_active(), "Taps: 0"));
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_LONG);
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_DOUBLE);
+    settle();
+    CHECK(!has_label(lv_screen_active(), "Taps: 0"));
+    CHECK(solis_launcher_current() == &counter_app && !solis_launcher_recents_visible());
+    CHECK(solis_screen_is_on());
+    solis_launcher_close_all();
+    settle();
+
+    /* While it's off nothing is drawn, even with an app animating (Face's eyes
+     * move all the time); on again, the whole screen is redrawn. */
+    solis_launcher_open(&face_app);
+    settle();
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    run_ms(100);
+    uint32_t flushes_off = flushes;
+    run_ms(2000);
+    CHECK(flushes == flushes_off);
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    run_ms(100);
+    CHECK(flushes > flushes_off);
+    solis_launcher_close_all();
+    settle();
+
+    /* A tap wakes it too, and only wakes it: the tap doesn't open the app under it. */
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    CHECK(!solis_screen_is_on());
+    CHECK(tap_text("Counter"));
+    settle();
+    CHECK(solis_screen_is_on() && sim_screen_on());
+    CHECK(solis_launcher_current() == NULL);
+    CHECK(lv_obj_get_child_count(lv_layer_sys()) == layer_children);
+    CHECK(tap_text("Counter")); /* now it does */
+    settle();
+    CHECK(solis_launcher_current() == &counter_app);
+    solis_launcher_close_all();
+    settle();
+
+    /* The timeout: chosen in Display, saved, and the screen turns off after that
+     * long without a touch or a press... */
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("Display & brightness"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Never")); /* as the tests set it */
+    CHECK(tap_text("Turn off after"));
+    settle();
+    CHECK(tap_text("15 seconds"));
+    settle();
+    int32_t timeout_saved = 0;
+    CHECK(solis_store_get_i32(SOLIS_SETTINGS_NS, "timeout", &timeout_saved) && timeout_saved == 15);
+    run_ms(14000);
+    CHECK(solis_screen_is_on());
+    run_ms(1500);
+    CHECK(!solis_screen_is_on());
+    /* ...counting from the last use: a button press starts the wait again... */
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK); /* wakes */
+    run_ms(10000);
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_DOUBLE); /* recents, and counts as use */
+    run_ms(10000);
+    CHECK(solis_screen_is_on());
+    run_ms(6000);
+    CHECK(!solis_screen_is_on());
+    /* ...and "Never" keeps it on. */
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    solis_settings_set_screen_timeout(0);
+    run_ms(10 * 60 * 1000);
+    CHECK(solis_screen_is_on());
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_CLICK); /* out of recents, home */
+    settle();
     solis_launcher_close_all();
     settle();
 
@@ -691,12 +803,14 @@ int main(void)
     settle();
     solis_launcher_recents(); /* still animating when torn down */
     run_ms(50);
+    solis_screen_set_on(false); /* and with the screen off: deinit turns it back on */
     solis_ui_deinit();
     run_ms(100);
     /* Only the blank screen replacing home (LVGL counts its three layers as screens too). */
     CHECK(screen_count() == screens_at_home);
     CHECK(lv_obj_get_child_count(lv_layer_top()) == 0);
-    CHECK(timer_count() == timers_at_home - 1); /* the status bar timer is gone too */
+    CHECK(sim_screen_on() && lv_display_is_invalidation_enabled(NULL));
+    CHECK(timer_count() == timers_at_home - 2); /* the status bar's and the screen timeout's are gone too */
     CHECK(!solis_launcher_is_running(&counter_app));
     CHECK(!solis_launcher_is_running(&about_app));
     CHECK(solis_store_set_i32(SOLIS_SETTINGS_NS, "brightness", 55)); /* saved while "off" */

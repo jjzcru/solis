@@ -49,6 +49,19 @@ const char *solis_platform_version(void)
  * It's on LVGL's system layer, so it stays put when screens change. */
 static lv_obj_t *dimmer;
 
+static bool screen_is_on = true;
+
+void solis_platform_set_screen_on(bool on)
+{
+    screen_is_on = on;
+    SOLIS_LOGI("sim", "screen %s", on ? "on" : "off");
+}
+
+bool sim_screen_on(void)
+{
+    return screen_is_on;
+}
+
 void solis_platform_set_brightness(int percent)
 {
     if (!lv_is_initialized()) {

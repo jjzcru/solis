@@ -47,6 +47,7 @@ typedef enum {
     PAGE_SOUND,
     PAGE_DISPLAY,
     PAGE_TIME_ZONE,
+    PAGE_SCREEN_TIMEOUT, /* under Display */
 } page_t;
 
 static lv_obj_t *screen;
@@ -70,7 +71,10 @@ static void show(page_t which);
 
 static page_t parent_of(page_t which)
 {
-    return which == PAGE_WIFI_JOIN || which == PAGE_WIFI_PHONE ? PAGE_WIFI : PAGE_HOME;
+    if (which == PAGE_WIFI_JOIN || which == PAGE_WIFI_PHONE) {
+        return PAGE_WIFI;
+    }
+    return which == PAGE_SCREEN_TIMEOUT ? PAGE_DISPLAY : PAGE_HOME;
 }
 
 /* ---- building blocks ---- */
@@ -657,7 +661,8 @@ static void wifi_page(void)
             tap_row(n, on_network, (void *)(intptr_t)found[i].secure);
         }
         if (found[i].secure) {
-            text(n, SOLIS_ICON_LOCK_SIMPLE, &solis_icons_16, SUBTLE_COLOR);
+            /* 21 px: the same height as the 24 px Wi-Fi icon (see ui/CMakeLists.txt). */
+            text(n, SOLIS_ICON_LOCK_SIMPLE_FILL, &solis_icons_21, TEXT_COLOR);
         }
         text(n, signal_icon(found[i].rssi), &solis_icons_24, TEXT_COLOR);
     }
@@ -766,6 +771,19 @@ static void join_progress(void)
     }
 }
 
+/* "30 seconds", "1 minute", "Never". */
+static const char *timeout_name(int seconds, char *out, size_t size)
+{
+    if (seconds == 0) {
+        snprintf(out, size, "Never");
+    } else if (seconds % 60 == 0) {
+        snprintf(out, size, "%d minute%s", seconds / 60, seconds == 60 ? "" : "s");
+    } else {
+        snprintf(out, size, "%d seconds", seconds);
+    }
+    return out;
+}
+
 static void on_brightness(lv_event_t *e)
 {
     lv_obj_t *slider = lv_event_get_target(e);
@@ -789,9 +807,39 @@ static void display_page(void)
 
     slider_row(c, SOLIS_ICON_SUN_DIM, SOLIS_ICON_SUN, 5, 100, solis_settings_brightness(), on_brightness);
 
+    caption(column, "Screen");
+    char after[24];
+    nav_row(card(column), PAGE_SCREEN_TIMEOUT, SOLIS_ICON_MOON_STARS, 0x5E5CE6, "Turn off after",
+            timeout_name(solis_settings_screen_timeout(), after, sizeof after));
+    note(column, "A press of the power button turns the screen off and on, like a phone's side button. A tap "
+                 "also turns it on.");
+
     caption(column, "Appearance");
     lv_obj_t *appearance = card(column);
     row(appearance, SOLIS_ICON_MOON, 0x5E5CE6, "Theme", "Dark", false);
+}
+
+static void on_screen_timeout(lv_event_t *e)
+{
+    solis_settings_set_screen_timeout((int)(intptr_t)lv_event_get_user_data(e));
+    show(PAGE_SCREEN_TIMEOUT); /* redraw with the new tick */
+}
+
+static void screen_timeout_page(void)
+{
+    header("Turn off after", true);
+    lv_obj_t *column = list();
+    lv_obj_t *options = card(column);
+    for (size_t i = 0; i < solis_screen_timeout_count; i++) {
+        int seconds = solis_screen_timeouts[i];
+        char name[24];
+        lv_obj_t *r = row(options, NULL, 0, timeout_name(seconds, name, sizeof name), NULL, false);
+        if (seconds == solis_settings_screen_timeout()) {
+            text(r, SOLIS_ICON_CHECK, &solis_icons_24, ACCENT_COLOR);
+        }
+        tap_row(r, on_screen_timeout, (void *)(intptr_t)seconds);
+    }
+    note(column, "With no touch or button press for this long, the screen turns off. Everything keeps running.");
 }
 
 static void on_time_zone(lv_event_t *e)
@@ -935,6 +983,9 @@ static void show(page_t which)
         break;
     case PAGE_TIME_ZONE:
         time_zone_page();
+        break;
+    case PAGE_SCREEN_TIMEOUT:
+        screen_timeout_page();
         break;
     }
     describe(which, shown, sizeof shown);

@@ -59,9 +59,21 @@ const char *solis_platform_version(void)
     return esp_app_get_description()->version;
 }
 
+static int brightness_percent = 70;
+static bool screen_on = true;
+
 void solis_platform_set_brightness(int percent)
 {
-    bsp_display_brightness_set(percent < 1 ? 1 : percent > 100 ? 100 : percent);
+    brightness_percent = percent < 1 ? 1 : percent > 100 ? 100 : percent;
+    if (screen_on) { /* while off, remembered for when it comes back */
+        bsp_display_brightness_set(brightness_percent);
+    }
+}
+
+void solis_platform_set_screen_on(bool on)
+{
+    screen_on = on;
+    bsp_display_brightness_set(on ? brightness_percent : 0);
 }
 
 void solis_platform_set_time_zone(const char *posix_tz)
@@ -187,44 +199,52 @@ bool solis_platform_motion(solis_motion_t *out)
 
 #define BOOT_BUTTON_GPIO 0 /* the side button labelled BOOT; also the strapping pin for download mode */
 
-static void deliver_press(void *press)
+/* A press, packed into the pointer lv_async_call carries: button << 8 | press. */
+static void deliver_press(void *packed)
 {
-    solis_ui_button(SOLIS_BUTTON_BOOT, (solis_press_t)(intptr_t)press);
+    intptr_t value = (intptr_t)packed;
+    solis_ui_button((solis_button_t)(value >> 8), (solis_press_t)(value & 0xFF));
 }
 
 /* The button component calls back from the esp_timer task, whose stack is
  * small (3.5 KB). Handling the press there overflowed it as soon as the UI
  * rendered anything (going home snapshots the app). So only queue the press
  * here; LVGL delivers it from its own task, like every other UI event. */
-static void send_press(solis_press_t press)
+static void send_press(solis_button_t button, solis_press_t press)
 {
     static const char *const names[] = {"click", "double click", "long press"};
-    ESP_LOGI("solis", "BOOT: %s", names[press]);
+    ESP_LOGI("solis", "%s: %s", button == SOLIS_BUTTON_PWR ? "PWR" : "BOOT", names[press]);
     if (bsp_display_lock(100) == ESP_OK) {
-        lv_async_call(deliver_press, (void *)(intptr_t)press);
+        lv_async_call(deliver_press, (void *)(intptr_t)((intptr_t)button << 8 | press));
         bsp_display_unlock();
     }
+}
+
+/* PWR, from the power driver's task: hand it over the same way. */
+static void on_power_button(bool long_press)
+{
+    send_press(SOLIS_BUTTON_PWR, long_press ? SOLIS_PRESS_LONG : SOLIS_PRESS_CLICK);
 }
 
 static void on_click(void *button, void *data)
 {
     (void)button;
     (void)data;
-    send_press(SOLIS_PRESS_CLICK);
+    send_press(SOLIS_BUTTON_BOOT, SOLIS_PRESS_CLICK);
 }
 
 static void on_double_click(void *button, void *data)
 {
     (void)button;
     (void)data;
-    send_press(SOLIS_PRESS_DOUBLE);
+    send_press(SOLIS_BUTTON_BOOT, SOLIS_PRESS_DOUBLE);
 }
 
 static void on_long_press(void *button, void *data)
 {
     (void)button;
     (void)data;
-    send_press(SOLIS_PRESS_LONG);
+    send_press(SOLIS_BUTTON_BOOT, SOLIS_PRESS_LONG);
 }
 
 static void buttons_init(void)
@@ -264,6 +284,7 @@ void app_main(void)
 
 
     buttons_init();
+    power_watch_button(on_power_button);
     motion_init();
     solis_motion_t m;
     if (solis_platform_motion(&m)) {

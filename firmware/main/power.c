@@ -1,23 +1,39 @@
-/* The AXP2101 power chip: battery level, charging, USB power. Read-only.
+/* The AXP2101 power chip: battery level, charging, USB power, and the power
+ * button (PWR).
  *
  * The AXP2101 also generates the supply rails that power the ESP32 and the
- * screen, and writing the wrong register can cut them. This driver therefore
- * only ever reads. Registers, as in Waveshare's 01_AXP2101 example:
+ * screen, and writing the wrong register can cut them. So this driver reads,
+ * and writes only two registers, both about interrupts (write_irq_reg refuses
+ * any other): turning on the PWR button's interrupt flags, and clearing them.
+ * Registers, as in Waveshare's 01_AXP2101 example:
  *
  *   0x00 STATUS1   bit 5: USB (VBUS) power good, bit 3: battery present
  *   0x01 STATUS2   bits 7..5: 001 charging, 010 discharging, 000 standby
  *   0x03 IC_TYPE   0x4A for the AXP2101
+ *   0x41 INTEN2    interrupt enables; bit 3: PWR short press, bit 2: long press
+ *   0x49 INTSTS2   the same flags, set by a press; written 1 to clear
  *   0xA4 BAT_PERCENT  the chip's fuel gauge, 0..100
+ *
+ * The chip's interrupt pin isn't needed: a task reads INTSTS2 ten times a
+ * second. Holding PWR for several seconds powers the board off, in the chip
+ * itself, whatever the software does.
  */
 #include "power.h"
 
 #include "bsp/esp-bsp.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #define AXP2101_ADDRESS 0x34
 #define REG_STATUS1 0x00
 #define REG_STATUS2 0x01
 #define REG_IC_TYPE 0x03
+#define REG_INTEN2 0x41
+#define REG_INTSTS2 0x49
+#define PKEY_LONG (1 << 2)  /* in INTEN2 and INTSTS2 */
+#define PKEY_SHORT (1 << 3)
+#define BUTTON_POLL_MS 100
 #define REG_BAT_PERCENT 0xA4
 #define AXP2101_IC_TYPE 0x4A
 #define TIMEOUT_MS 50
@@ -28,6 +44,58 @@ static i2c_master_dev_handle_t pmu;
 static bool read_reg(uint8_t reg, uint8_t *value)
 {
     return pmu && i2c_master_transmit_receive(pmu, &reg, 1, value, 1, TIMEOUT_MS) == ESP_OK;
+}
+
+/* The only writes this driver makes: to the interrupt enable and status
+ * registers. Anything else is refused. */
+static bool write_irq_reg(uint8_t reg, uint8_t value)
+{
+    if (!pmu || (reg != REG_INTEN2 && reg != REG_INTSTS2)) {
+        return false;
+    }
+    const uint8_t data[2] = {reg, value};
+    return i2c_master_transmit(pmu, data, sizeof data, TIMEOUT_MS) == ESP_OK;
+}
+
+static void (*on_button)(bool long_press);
+
+static void button_task(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(BUTTON_POLL_MS));
+        uint8_t status;
+        if (!read_reg(REG_INTSTS2, &status) || !(status & (PKEY_SHORT | PKEY_LONG))) {
+            continue;
+        }
+        write_irq_reg(REG_INTSTS2, status & (PKEY_SHORT | PKEY_LONG)); /* clear just those */
+        if (on_button) {
+            if (status & PKEY_SHORT) {
+                on_button(false);
+            }
+            if (status & PKEY_LONG) {
+                on_button(true);
+            }
+        }
+    }
+}
+
+bool power_watch_button(void (*callback)(bool long_press))
+{
+    uint8_t enabled;
+    if (!read_reg(REG_INTEN2, &enabled) ||
+        !write_irq_reg(REG_INTSTS2, PKEY_SHORT | PKEY_LONG) || /* forget presses from before */
+        !write_irq_reg(REG_INTEN2, enabled | PKEY_SHORT | PKEY_LONG)) {
+        ESP_LOGW(TAG, "can't watch the power button");
+        return false;
+    }
+    on_button = callback;
+    if (xTaskCreate(button_task, "pwr button", 2560, NULL, 3, NULL) != pdPASS) {
+        ESP_LOGW(TAG, "can't start the power button task");
+        return false;
+    }
+    ESP_LOGI(TAG, "watching the power button");
+    return true;
 }
 
 bool power_init(void)

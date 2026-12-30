@@ -50,6 +50,7 @@ NVS, ESP-IDF's key-value store, in the `nvs` partition (24 KB, room for several 
 | --- | --- | --- |
 | Brightness, 1–100 % | `settings`/`brightness` (integer) | 70 |
 | Time zone, a POSIX TZ string | `settings`/`tz` (string) | `UTC0` |
+| Screen timeout, seconds (0 never) | `settings`/`timeout` (integer) | 30 |
 | Volume, 0–100 % | `settings`/`volume` (integer) | 60 |
 | Muted | `settings`/`mute` (integer, 0 or 1) | 0 |
 | Wi-Fi on | `settings`/`wifi_on` (integer, 0 or 1) | 0 |

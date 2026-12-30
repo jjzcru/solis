@@ -7,6 +7,7 @@
  *
  *   brightness   1..100 percent          "settings"/"brightness"
  *   time zone    a POSIX TZ string       "settings"/"tz"
+ *   screen off   seconds, 0 never        "settings"/"timeout"
  *   volume       0..100 percent          "settings"/"volume"
  *   muted        0 or 1                  "settings"/"mute"
  *   Wi-Fi on     0 or 1                  "settings"/"wifi_on"
@@ -21,6 +22,7 @@
 #define SOLIS_SETTINGS_NS "settings"
 #define SOLIS_SETTINGS_DEFAULT_BRIGHTNESS 70
 #define SOLIS_SETTINGS_DEFAULT_VOLUME 60
+#define SOLIS_SETTINGS_DEFAULT_SCREEN_TIMEOUT 30 /* seconds, as on an iPhone */
 
 typedef struct {
     const char *posix; /* POSIX TZ string, what the C library uses */
@@ -38,6 +40,13 @@ int solis_settings_brightness(void);
 /* Applies at once; `save` also stores it. A slider applies while dragging and
  * saves on release, to spare the flash. */
 void solis_settings_set_brightness(int percent, bool save);
+
+/* How long without a touch or a button press before the screen turns off, in
+ * seconds; 0 is never. One of solis_screen_timeouts. */
+extern const int solis_screen_timeouts[];
+extern const size_t solis_screen_timeout_count;
+int solis_settings_screen_timeout(void);
+void solis_settings_set_screen_timeout(int seconds);
 
 /* Sound. Like brightness, volume applies at once and saves when asked; muting
  * keeps the volume, to come back to. */

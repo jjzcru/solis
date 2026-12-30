@@ -123,6 +123,25 @@ static void poll_boot_key(void)
     }
 }
 
+/* The P key stands in for the power button (PWR): a press shorter than 1.5 s
+ * is a click when released, as the AXP2101 reports it. Longer is ignored (on
+ * the board, holding PWR long enough powers it off). */
+static void poll_power_key(void)
+{
+    static bool down;
+    static uint32_t down_at;
+    bool pressed = SDL_GetKeyboardState(NULL)[SDL_SCANCODE_P];
+    if (pressed && !down) {
+        down = true;
+        down_at = SDL_GetTicks();
+    } else if (!pressed && down) {
+        down = false;
+        if (SDL_GetTicks() - down_at < 1500) {
+            ui.button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+        }
+    }
+}
+
 /* Runs LVGL for a while, so a screen transition can finish. */
 static void run_for(uint32_t ms)
 {
@@ -196,6 +215,7 @@ int main(int argc, char **argv)
         hot_reload_poll();
 #endif
         poll_boot_key();
+        poll_power_key();
         uint32_t wait_ms = lv_timer_handler();
         SDL_Delay(LV_CLAMP(1, wait_ms, 10));
     }

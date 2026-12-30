@@ -31,6 +31,12 @@ const char *solis_platform_version(void);
  * simulator it dims the window. */
 void solis_platform_set_brightness(int percent);
 
+/* Turns the screen's light off (false) or back on at the brightness last set.
+ * The UI stops drawing while it's off (solis_screen.h); everything else keeps
+ * running. Board: the panel's brightness to 0, which turns the AMOLED's light
+ * off. Simulator: nothing to do, the UI draws the black itself. */
+void solis_platform_set_screen_on(bool on);
+
 /* The local time zone, as a POSIX TZ string ("CET-1CEST,M3.5.0/2,M10.5.0/3").
  * Local time (solis_platform_status, localtime) follows it from then on. */
 void solis_platform_set_time_zone(const char *posix_tz);

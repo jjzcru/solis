@@ -24,7 +24,11 @@ const solis_time_zone_t solis_time_zones[] = {
 };
 const size_t solis_time_zone_count = sizeof solis_time_zones / sizeof solis_time_zones[0];
 
+const int solis_screen_timeouts[] = {15, 30, 60, 300, 0};
+const size_t solis_screen_timeout_count = sizeof solis_screen_timeouts / sizeof solis_screen_timeouts[0];
+
 static int brightness = SOLIS_SETTINGS_DEFAULT_BRIGHTNESS;
+static int screen_timeout = SOLIS_SETTINGS_DEFAULT_SCREEN_TIMEOUT;
 static size_t time_zone;
 static bool wifi_on;
 static int volume = SOLIS_SETTINGS_DEFAULT_VOLUME;
@@ -80,6 +84,15 @@ void solis_settings_apply(void)
     }
     solis_platform_set_brightness(brightness);
     solis_platform_set_time_zone(solis_time_zones[time_zone].posix);
+    int32_t saved_timeout;
+    screen_timeout = SOLIS_SETTINGS_DEFAULT_SCREEN_TIMEOUT;
+    if (solis_store_get_i32(SOLIS_SETTINGS_NS, "timeout", &saved_timeout)) {
+        for (size_t i = 0; i < solis_screen_timeout_count; i++) {
+            if (solis_screen_timeouts[i] == saved_timeout) {
+                screen_timeout = (int)saved_timeout;
+            }
+        }
+    }
     int32_t saved_volume, saved_mute;
     volume = solis_store_get_i32(SOLIS_SETTINGS_NS, "volume", &saved_volume) ? clamp_percent((int)saved_volume)
                                                                             : SOLIS_SETTINGS_DEFAULT_VOLUME;
@@ -121,6 +134,25 @@ void solis_settings_set_brightness(int percent, bool save)
     solis_platform_set_brightness(brightness);
     if (save && !solis_store_set_i32(SOLIS_SETTINGS_NS, "brightness", brightness)) {
         SOLIS_LOGE(TAG, "couldn't save brightness");
+    }
+}
+
+int solis_settings_screen_timeout(void)
+{
+    return screen_timeout;
+}
+
+void solis_settings_set_screen_timeout(int seconds)
+{
+    for (size_t i = 0; i < solis_screen_timeout_count; i++) {
+        if (solis_screen_timeouts[i] == seconds) {
+            screen_timeout = seconds;
+            if (!solis_store_set_i32(SOLIS_SETTINGS_NS, "timeout", seconds)) {
+                SOLIS_LOGE(TAG, "couldn't save the screen timeout");
+            }
+            SOLIS_LOGI(TAG, "screen off after %d s%s", seconds, seconds ? "" : " (never)");
+            return;
+        }
     }
 }
 

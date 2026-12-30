@@ -6,6 +6,7 @@ set(SOLIS_UI_SRCS
     launcher/launcher_recents.c
     launcher/launcher_gesture.c
     settings/solis_settings.c
+    screen/solis_screen.c
     apps/apps.c
     apps/settings/settings_app.c
     apps/face/face.c
@@ -16,7 +17,10 @@ set(SOLIS_UI_SRCS
 
 # Icon fonts: generated from Phosphor, holding only the SOLIS_ICON_* names used in
 # ui/ (see tools/icons). One font per size; a size nobody uses is dropped by the linker.
-set(SOLIS_ICON_SIZES 16 24 32 48)
+# 21 is for the lock beside a 24 px Wi-Fi icon: Phosphor's lock is taller in its
+# box (864 of 1024 units against the Wi-Fi fan's 768), so 21 px makes them the
+# same height (about 18 px).
+set(SOLIS_ICON_SIZES 16 21 24 32 48)
 include("${CMAKE_CURRENT_LIST_DIR}/../tools/icons/icons.cmake")
 
 if(ESP_PLATFORM)

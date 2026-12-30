@@ -60,6 +60,7 @@ In the window:
 | Q / E | Spin it |
 | Space | Knock it |
 | B | The BOOT button (click, double click, hold 1.5 s) |
+| P | The power button (PWR): a click turns the screen off and on |
 
 Click the window first so it receives the keys.
 

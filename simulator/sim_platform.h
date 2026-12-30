@@ -17,6 +17,9 @@ void sim_store_open(const char *path);
 int sim_sounds_played(void);
 int sim_volume(void);
 
+/* Whether the UI last turned the screen's light on (solis_platform_set_screen_on). */
+bool sim_screen_on(void);
+
 /* The setup page without a socket: runs one request through the same routes
  * the simulator's server at http://localhost:8080 uses, and returns the reply's
  * status; `body` (may be NULL) gets the reply's body. */
