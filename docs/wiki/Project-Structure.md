@@ -2,6 +2,7 @@
 
 ```
 solis/
+├── solis.json                  the project's name and version, read by both builds
 ├── CMakeLists.txt              host build from the root: the simulator and its tests
 ├── ui/                         the shared UI, built for every host
 │   ├── CMakeLists.txt          SOLIS_UI_SRCS, icon generation, ESP-IDF or plain CMake
@@ -59,6 +60,7 @@ solis/
 │   └── .clangd                 lets clangd read the firmware's compile commands
 ├── tools/
 │   ├── dev/sim.sh, fw.sh       the tasks every editor runs
+│   ├── version.cmake           reads the version from solis.json
 │   └── icons/                  generates the icon fonts from Phosphor (Node.js), and the setup page's
 │                               icons (portal_sprite.py)
 ├── docs/wiki/                  this wiki (published by .github/workflows/wiki.yml)
@@ -84,5 +86,6 @@ Generated and ignored: `build/` (root), `simulator/build*/`, `firmware/build/`, 
 | Change how home or recents look | `ui/launcher/launcher_home.c`, `launcher_recents.c` |
 | Change an LVGL option or font | `firmware/sdkconfig.defaults` **and** `simulator/lv_conf.h`, kept in step; then delete `firmware/sdkconfig` |
 | Change the LVGL version | `ui/idf_component.yml` **and** the tag in `simulator/CMakeLists.txt` |
+| Change the version | `solis.json` |
 | Add a task | `tools/dev/sim.sh` or `fw.sh`, then a line in `.vscode/tasks.json` and `.zed/tasks.json` |
 | Change the docs | `docs/wiki/`. See [Contributing](Contributing.md) |
