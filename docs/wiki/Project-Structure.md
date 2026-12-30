@@ -41,11 +41,14 @@ solis/
 │   ├── CMakeLists.txt          solis_sim, solis_sim_hot, the tests
 │   ├── main.c                  window, options, main loop, the B key
 │   ├── hot_reload.h            loading and reloading ui/ as a library
+│   ├── sim_host.h              what platform.c needs from the computer: keyboard, speakers
+│   ├── host_sdl.c              … through SDL, for the simulators with a window
+│   ├── host_headless.c         … none, for the tests
 │   ├── platform.c              the seam with stand-ins; keyboard as motion; logging
 │   ├── store.c                 solis_store.h in a text file
 │   ├── sim_platform.h          lets tests set the stand-ins
 │   ├── test_ui.c, test_face.c, test_store.c
-│   └── lv_conf.h               LVGL configuration for the Mac
+│   └── lv_conf.h               LVGL configuration for the simulator
 ├── firmware/                   the ESP-IDF project for the board
 │   ├── CMakeLists.txt          adds ../ui as a component
 │   ├── main/main.c             app_main; status, memory, motion, buttons, logging

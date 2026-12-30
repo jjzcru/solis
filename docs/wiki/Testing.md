@@ -4,7 +4,7 @@
 tools/dev/sim.sh test      # or: ctest --test-dir build --output-on-failure
 ```
 
-Three test programs, in `simulator/`, all on the Mac:
+Three test programs, in `simulator/`. They need no window, so they run on a Mac or on Linux:
 
 | Test | Covers |
 | --- | --- |
@@ -63,13 +63,24 @@ cmake -G Ninja -B build-asan -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-
 cmake --build build-asan && ./build-asan/test_ui && ./build-asan/test_face && ./build-asan/test_store
 ```
 
+On Linux, add `ASAN_OPTIONS=detect_stack_use_after_return=0` before the tests, or `test_ui` takes about 10 minutes. Linux also reports memory that was never freed, which the Mac doesn't.
+
 ## Checking that a test can fail
 
 When adding a test for a bug or a feature, break the code on purpose once and watch the test fail: remove the save in `pause`, the `lv_timer_delete` in a `destroy`, or put the old structure back. Several tests here were checked that way, and a few checks turned out to need fixing.
 
 ## On GitHub
 
-The **Tests** workflow (`.github/workflows/tests.yml`) runs on every pull request, and on every push to `main` and `develop`: the simulator's tests, the same tests with the sanitizers, and the firmware build.
+The **Tests** workflow (`.github/workflows/tests.yml`) runs on every pull request, and on every push to `main` and `develop`: the simulator's tests, the same tests with the sanitizers, and the firmware build. All of it runs on Linux.
+
+The simulator's jobs turn off its window, which leaves only the tests and needs no SDL. To build the same way:
+
+```sh
+cmake -G Ninja -B build-tests -DSOLIS_SIM_WINDOW=OFF
+cmake --build build-tests && ctest --test-dir build-tests --output-on-failure
+```
+
+So GitHub doesn't compile the window itself (`main.c`, `host_sdl.c`, `hot_reload.h`): after changing those, run `tools/dev/sim.sh build` on the Mac.
 
 ## What only the board shows
 

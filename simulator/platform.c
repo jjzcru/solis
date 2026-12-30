@@ -1,3 +1,5 @@
+#define _GNU_SOURCE /* strcasestr, on Linux */
+
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -10,17 +12,29 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 
-#include <SDL2/SDL.h>
-
 #include "lvgl.h"
+#include "sim_host.h"
 #include "sim_platform.h"
 #include "solis_chime.h"
 #include "solis_log.h"
 #include "solis_portal.h"
 #include "solis_platform.h"
 
+/* Milliseconds since the first call. */
+static uint32_t now_ms(void)
+{
+    static struct timespec start;
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    if (start.tv_sec == 0 && start.tv_nsec == 0) {
+        start = now;
+    }
+    return (uint32_t)((now.tv_sec - start.tv_sec) * 1000 +
+                      (now.tv_nsec - start.tv_nsec) / 1000000);
+}
+
 /* solis_log.h: the same format as the board's ESP-IDF logs, coloured the same
- * way, on stderr. The time is milliseconds since the simulator started. */
+ * way, on stderr. The time is in milliseconds, from about when it started. */
 void solis_log(solis_log_level_t level, const char *tag, const char *format,
                ...)
 {
@@ -30,7 +44,7 @@ void solis_log(solis_log_level_t level, const char *tag, const char *format,
     bool colour = isatty(fileno(stderr)) && level != SOLIS_LOG_DEBUG;
 
     fprintf(stderr, "%s%c (%u) %s: ", colour ? colours[level] : "",
-            letters[level], (unsigned)SDL_GetTicks(), tag);
+            letters[level], (unsigned)now_ms(), tag);
     va_list args;
     va_start(args, format);
     vfprintf(stderr, format, args);
@@ -188,14 +202,24 @@ int sim_portal_request(const char *method, const char *path,
     return reply->status;
 }
 
+/* A phone that hangs up mid-reply must not end the simulator with SIGPIPE.
+ * macOS turns that off per socket, Linux per send. */
+#ifdef SO_NOSIGPIPE
+#define SEND_FLAGS 0
+#else
+#define SEND_FLAGS MSG_NOSIGNAL
+#endif
+
 /* One request on a freshly accepted connection; small and local, so a short
  * blocking read is fine. */
 static void serve(int client)
 {
     struct timeval timeout = {.tv_usec = 200000};
     setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
+#ifdef SO_NOSIGPIPE
     int yes = 1;
     setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof yes);
+#endif
     static char request[8192];
     size_t n = 0;
     char *body = NULL;
@@ -236,8 +260,8 @@ static void serve(int client)
                      reply->location ? "Location: " : "",
                      reply->location ? reply->location : "",
                      reply->location ? "\r\n" : "");
-    send(client, head, (size_t)h, 0);
-    send(client, reply->body, reply->length, 0);
+    send(client, head, (size_t)h, SEND_FLAGS);
+    send(client, reply->body, reply->length, SEND_FLAGS);
     close(client);
 }
 
@@ -266,11 +290,10 @@ bool solis_platform_portal_take(char *ssid, size_t ssid_size, char *password,
     return true;
 }
 
-/* ---- sound: the Mac's speakers, when there's a window ---- */
+/* ---- sound: the computer's speakers, when there's a window ---- */
 
 static int volume_percent = 60;
 static int sounds_played;
-static SDL_AudioDeviceID audio;
 
 bool solis_platform_sound_available(void)
 {
@@ -287,27 +310,14 @@ void solis_platform_play(solis_sound_t sound)
     (void)sound;
     sounds_played++;
     /* Tests have no window and no audio: count the sound, play nothing. */
-    if (volume_percent == 0 || !SDL_WasInit(SDL_INIT_VIDEO)) {
+    if (volume_percent == 0 || !sim_host_has_speakers()) {
         return;
-    }
-    if (!audio) {
-        SDL_AudioSpec want = {.freq = SOLIS_CHIME_RATE,
-                              .format = AUDIO_S16SYS,
-                              .channels = 1,
-                              .samples = 1024};
-        if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0 ||
-            !(audio = SDL_OpenAudioDevice(NULL, 0, &want, NULL, 0))) {
-            SOLIS_LOGW("sim", "no audio: %s", SDL_GetError());
-            return;
-        }
-        SDL_PauseAudioDevice(audio, 0);
     }
     static int16_t samples[SOLIS_CHIME_SAMPLES];
     for (int i = 0; i < SOLIS_CHIME_SAMPLES; i++) {
         samples[i] = (int16_t)(solis_chime_sample(i) * volume_percent / 100);
     }
-    SDL_ClearQueuedAudio(audio);
-    SDL_QueueAudio(audio, samples, sizeof samples);
+    sim_host_play(samples, SOLIS_CHIME_SAMPLES, SOLIS_CHIME_RATE);
 }
 
 int sim_sounds_played(void)
@@ -552,27 +562,21 @@ bool solis_platform_motion(solis_motion_t *out)
     static uint32_t last_ms;
     static bool was_jolting;
 
-    uint32_t now = SDL_GetTicks();
+    uint32_t now = now_ms();
     float dt = last_ms ? (float)(now - last_ms) / 1000.0f : 0.0f;
     last_ms = now;
 
-    /* Keys only arrive once SDL has a window; the headless tests have none. */
-    const Uint8 *keys =
-        SDL_WasInit(SDL_INIT_VIDEO) ? SDL_GetKeyboardState(NULL) : NULL;
-    bool left = keys && keys[SDL_SCANCODE_LEFT],
-         right = keys && keys[SDL_SCANCODE_RIGHT];
-    bool up = keys && keys[SDL_SCANCODE_UP],
-         down = keys && keys[SDL_SCANCODE_DOWN];
+    sim_keys_t keys = sim_host_keys();
 
     /* R: the arm hanging down, the screen facing sideways (bottom edge down).
      * Letting go is raising the watch to look at it (raise to wake). */
-    if (keys && keys[SDL_SCANCODE_R]) {
+    if (keys.arm_down) {
         *out = (solis_motion_t){.ay = -1.0f};
         return true;
     }
 
-    float target_right = (right - left) * MAX_TILT_DEG;
-    float target_down = (down - up) * MAX_TILT_DEG;
+    float target_right = (keys.right - keys.left) * MAX_TILT_DEG;
+    float target_down = (keys.down - keys.up) * MAX_TILT_DEG;
     float prev_right = tilt_right, prev_down = tilt_down;
     tilt_right = approach(tilt_right, target_right, TILT_SPEED_DEG_S * dt);
     tilt_down = approach(tilt_down, target_down, TILT_SPEED_DEG_S * dt);
@@ -585,15 +589,13 @@ bool solis_platform_motion(solis_motion_t *out)
     /* Rates of turn: right edge going down turns around +y, bottom edge going down around -x. */
     out->gy = dt > 0 ? (tilt_right - prev_right) / dt : 0.0f;
     out->gx = dt > 0 ? -(tilt_down - prev_down) / dt : 0.0f;
-    out->gz =
-        keys ? (keys[SDL_SCANCODE_Q] - keys[SDL_SCANCODE_E]) * SPIN_DPS : 0.0f;
+    out->gz = (keys.spin_left - keys.spin_right) * SPIN_DPS;
 
     /* Space: one sharp sideways knock per press. */
-    bool jolting = keys && keys[SDL_SCANCODE_SPACE];
-    if (jolting && !was_jolting) {
+    if (keys.jolt && !was_jolting) {
         out->ax += 2.5f;
         out->ay -= 1.5f;
     }
-    was_jolting = jolting;
+    was_jolting = keys.jolt;
     return true;
 }

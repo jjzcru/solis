@@ -13,8 +13,10 @@
 #define LV_FONT_MONTSERRAT_28 1
 #define LV_FONT_MONTSERRAT_48 1
 
+#ifdef SOLIS_SIM_WINDOW /* the CMake option: off builds only the tests */
 #define LV_USE_SDL 1
 #define LV_SDL_INCLUDE_PATH <SDL2/SDL.h>
+#endif
 #define LV_USE_SNAPSHOT 1
 #define LV_USE_QRCODE 1
 
