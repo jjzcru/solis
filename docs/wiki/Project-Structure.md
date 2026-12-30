@@ -64,7 +64,7 @@ solis/
 │   └── icons/                  generates the icon fonts from Phosphor (Node.js), and the setup page's
 │                               icons (portal_sprite.py)
 ├── docs/wiki/                  this wiki (published by .github/workflows/wiki.yml)
-├── .github/workflows/          the wiki sync
+├── .github/workflows/          the tests, and the wiki sync
 ├── .vscode/                    VS Code tasks, debug configs, IntelliSense
 └── .zed/                       Zed tasks, debug configs, clangd settings
 ```
