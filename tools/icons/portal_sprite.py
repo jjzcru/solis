@@ -18,9 +18,9 @@ PAGE = ROOT / "ui/portal/page.html"
 
 # (weight, name): the symbol's id is the name, as Phosphor's web font names it.
 ICONS = [
-    ("bold", "wifi-high-bold"),
-    ("bold", "wifi-medium-bold"),
-    ("bold", "wifi-low-bold"),
+    ("fill", "wifi-high-fill"),
+    ("fill", "wifi-medium-fill"),
+    ("fill", "wifi-low-fill"),
     ("fill", "lock-simple-fill"),
     ("fill", "check-circle-fill"),
     ("bold", "check-bold"),

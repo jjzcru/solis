@@ -293,9 +293,11 @@ static void nav_row(lv_obj_t *c, page_t target, const char *icon, uint32_t color
 
 /* ---- Wi-Fi, as the pages show it ---- */
 
+/* The filled icons: each is the whole fan with the signal shaded in, so all
+ * three are the same size and line up (the outline ones shrink to the bottom). */
 static const char *signal_icon(int rssi)
 {
-    return rssi > -60 ? SOLIS_ICON_WIFI_HIGH : rssi > -70 ? SOLIS_ICON_WIFI_MEDIUM : SOLIS_ICON_WIFI_LOW;
+    return rssi > -60 ? SOLIS_ICON_WIFI_HIGH_FILL : rssi > -70 ? SOLIS_ICON_WIFI_MEDIUM_FILL : SOLIS_ICON_WIFI_LOW_FILL;
 }
 
 /* One line for the Wi-Fi row on the list. */
@@ -326,7 +328,7 @@ static void home_page(void)
     header("Settings", false);
     lv_obj_t *column = list();
 
-    nav_row(card(column), PAGE_DEVICE, SOLIS_ICON_WATCH, 0x5E5CE6, "My device", solis_platform_name());
+    nav_row(card(column), PAGE_DEVICE, SOLIS_ICON_SPHERE, 0x5E5CE6, "My device", "Solis");
 
     char percent[8], wifi[SOLIS_WIFI_SSID_MAX + 1];
     lv_snprintf(percent, sizeof percent, "%d%%", solis_settings_brightness());
@@ -352,7 +354,7 @@ static void device_page(void)
     lv_obj_set_flex_align(hero, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_ver(hero, 14, 0);
     lv_obj_set_style_pad_row(hero, 4, 0);
-    text(hero, SOLIS_ICON_WATCH, &solis_icons_48, TEXT_COLOR);
+    text(hero, SOLIS_ICON_SPHERE, &solis_icons_48, TEXT_COLOR);
     text(hero, "Solis", &lv_font_montserrat_28, TEXT_COLOR);
     lv_obj_t *board = text(hero, "Waveshare ESP32-S3\nTouch AMOLED 1.75\"", &lv_font_montserrat_14, SUBTLE_COLOR);
     lv_obj_set_style_text_align(board, LV_TEXT_ALIGN_CENTER, 0);
