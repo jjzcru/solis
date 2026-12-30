@@ -8,12 +8,10 @@ extern const solis_app_t face_app;
 extern const solis_app_t counter_app;
 extern const solis_app_t about_app;
 extern const solis_app_t settings_app;
+extern const solis_app_t hello_app;
 
 const solis_app_t *const solis_apps[] = {
-    &face_app,
-    &counter_app,
-    &settings_app,
-    &about_app,
+    &face_app, &counter_app, &hello_app, &settings_app, &about_app,
 };
 
 const size_t solis_app_count = sizeof solis_apps / sizeof solis_apps[0];
