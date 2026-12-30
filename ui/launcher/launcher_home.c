@@ -107,7 +107,7 @@ static void create_status_bar(lv_obj_t *screen)
     lv_obj_set_style_text_font(wifi_label, &solis_icons_24, 0);
 
     clock_label = lv_label_create(bar);
-    lv_obj_set_style_text_font(clock_label, &lv_font_montserrat_28, 0);
+    lv_obj_set_style_text_font(clock_label, &lv_font_montserrat_24, 0);
 
     battery_label = lv_label_create(bar);
     lv_obj_set_style_text_font(battery_label, &solis_icons_24, 0);

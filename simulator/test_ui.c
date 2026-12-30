@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include <stdlib.h>
+#include <time.h>
 
 #include "sim_platform.h"
 #include "solis_launcher.h"
@@ -437,6 +438,28 @@ int main(void)
     swipe_back();
     settle();
     CHECK(has_label(lv_screen_active(), "Japan"));
+    /* The zones added to Brookesia's list keep the right local time in winter
+     * and summer: 12:00 UTC on 15 January and on 15 July 2026. */
+    {
+        const struct { const char *name; int winter, summer; } expect[] = {{"London", 12, 13}, {"Panama", 7, 7}};
+        for (size_t k = 0; k < sizeof expect / sizeof expect[0]; k++) {
+            const char *posix = NULL;
+            for (size_t i = 0; i < solis_time_zone_count; i++) {
+                if (strcmp(solis_time_zones[i].name, expect[k].name) == 0) {
+                    posix = solis_time_zones[i].posix;
+                }
+            }
+            CHECK(posix);
+            setenv("TZ", posix, 1);
+            tzset();
+            time_t winter = 1768478400, summer = 1784116800; /* 2026-01-15 and 2026-07-15, 12:00 UTC */
+            struct tm local;
+            CHECK(localtime_r(&winter, &local)->tm_hour == expect[k].winter);
+            CHECK(localtime_r(&summer, &local)->tm_hour == expect[k].summer);
+        }
+        setenv("TZ", "JST-9", 1); /* back to what the tests set above */
+        tzset();
+    }
     /* Brightness: applied and saved. */
     solis_settings_set_brightness(40, true);
     int32_t stored = 0;

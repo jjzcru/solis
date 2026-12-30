@@ -13,10 +13,11 @@
 /* Brookesia's common time zones, then a few more. */
 const solis_time_zone_t solis_time_zones[] = {
     {"UTC0", "UTC"},
+    {"GMT0BST,M3.5.0/1,M10.5.0", "London"}, /* BST from the last Sunday of March to the last of October */
     {"EST5EDT,M3.2.0/2,M11.1.0/2", "US Eastern"},
     {"CST6CDT,M3.2.0/2,M11.1.0/2", "US Central"},
     {"PST8PDT,M3.2.0/2,M11.1.0/2", "US Pacific"},
-    {"EST5", "UTC-5, no daylight saving"},
+    {"EST5", "Panama"}, /* UTC-5 all year */
     {"CET-1CEST,M3.5.0/2,M10.5.0/3", "Central Europe"},
     {"CST-8", "China"},
     {"JST-9", "Japan"},
