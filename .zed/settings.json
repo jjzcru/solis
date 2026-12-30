@@ -1,11 +1,13 @@
 {
+  "preferred_line_length": 80,
+  "show_wrap_guides": true,
+  "wrap_guides": [80, 120],
+  "soft_wrap": "prefer_line",
   "lsp": {
     "clangd": {
       "binary": {
-        "arguments": [
-          "--query-driver=**/xtensa-esp32s3-elf-gcc"
-        ]
-      }
-    }
-  }
+        "arguments": ["--query-driver=**/xtensa-esp32s3-elf-gcc"],
+      },
+    },
+  },
 }

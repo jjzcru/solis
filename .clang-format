@@ -1,0 +1,9 @@
+# Used by VS Code (C/C++ extension) and Zed (clangd) when formatting C.
+# Keep the width in step with .vscode/settings.json and .zed/settings.json.
+BasedOnStyle: LLVM
+ColumnLimit: 80
+IndentWidth: 4
+BreakBeforeBraces: Linux
+AllowShortFunctionsOnASingleLine: None
+# Some headers depend on include order (see portal.c).
+SortIncludes: Never
