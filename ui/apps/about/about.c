@@ -9,8 +9,9 @@ static void show_uptime(lv_timer_t *t)
 {
     lv_obj_t *label = lv_timer_get_user_data(t);
     uint32_t s = lv_tick_get() / 1000;
-    lv_label_set_text_fmt(label, "Up %02lu:%02lu:%02lu", (unsigned long)(s / 3600),
-                          (unsigned long)(s / 60 % 60), (unsigned long)(s % 60));
+    lv_label_set_text_fmt(
+        label, "Up %02lu:%02lu:%02lu", (unsigned long)(s / 3600),
+        (unsigned long)(s / 60 % 60), (unsigned long)(s % 60));
 }
 
 static void create(lv_obj_t *screen)
@@ -20,8 +21,9 @@ static void create(lv_obj_t *screen)
     lv_obj_align(title, LV_ALIGN_CENTER, 0, -70);
 
     lv_obj_t *details = lv_label_create(screen);
-    lv_label_set_text_fmt(details, "%s\nLVGL %d.%d.%d\n%d apps", solis_platform_name(),
-                          LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR, LVGL_VERSION_PATCH,
+    lv_label_set_text_fmt(details, "%s\nLVGL %d.%d.%d\n%d apps",
+                          solis_platform_name(), LVGL_VERSION_MAJOR,
+                          LVGL_VERSION_MINOR, LVGL_VERSION_PATCH,
                           (int)solis_app_count);
     lv_obj_set_style_text_align(details, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_color(details, lv_color_hex(0x9A9A9A), 0);

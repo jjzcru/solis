@@ -36,13 +36,15 @@ static void clear(void)
 
 static bool valid(const char *ns, const char *key)
 {
-    return ns && key && ns[0] && key[0] && strlen(ns) <= SOLIS_STORE_NAME_MAX && strlen(key) <= SOLIS_STORE_NAME_MAX;
+    return ns && key && ns[0] && key[0] && strlen(ns) <= SOLIS_STORE_NAME_MAX &&
+           strlen(key) <= SOLIS_STORE_NAME_MAX;
 }
 
 static entry_t *find(const char *ns, const char *key)
 {
     for (size_t i = 0; i < count; i++) {
-        if (strcmp(entries[i].ns, ns) == 0 && strcmp(entries[i].key, key) == 0) {
+        if (strcmp(entries[i].ns, ns) == 0 &&
+            strcmp(entries[i].key, key) == 0) {
             return &entries[i];
         }
     }
@@ -91,7 +93,9 @@ static void load(void)
     while (count < MAX_ENTRIES && fgets(line, sizeof line, f)) {
         char ns[64], key[64], type;
         int consumed = 0;
-        if (sscanf(line, "%63[^\t]\t%63[^\t]\t%c\t%n", ns, key, &type, &consumed) != 3 || !valid(ns, key)) {
+        if (sscanf(line, "%63[^\t]\t%63[^\t]\t%c\t%n", ns, key, &type,
+                   &consumed) != 3 ||
+            !valid(ns, key)) {
             continue;
         }
         entry_t *e = &entries[count];
@@ -149,7 +153,8 @@ static entry_t *slot(const char *ns, const char *key, entry_type_t type)
     return e;
 }
 
-static bool set_bytes(const char *ns, const char *key, entry_type_t type, const void *value, size_t size)
+static bool set_bytes(const char *ns, const char *key, entry_type_t type,
+                      const void *value, size_t size)
 {
     if (!valid(ns, key) || !value) {
         return false;
@@ -190,7 +195,8 @@ bool solis_store_set_i32(const char *ns, const char *key, int32_t value)
     return true;
 }
 
-bool solis_store_get_str(const char *ns, const char *key, char *out, size_t size)
+bool solis_store_get_str(const char *ns, const char *key, char *out,
+                         size_t size)
 {
     entry_t *e = valid(ns, key) ? find(ns, key) : NULL;
     if (!e || e->type != TYPE_STR || e->size > size) {
@@ -205,7 +211,8 @@ bool solis_store_set_str(const char *ns, const char *key, const char *value)
     return value && set_bytes(ns, key, TYPE_STR, value, strlen(value) + 1);
 }
 
-bool solis_store_get_blob(const char *ns, const char *key, void *out, size_t *size)
+bool solis_store_get_blob(const char *ns, const char *key, void *out,
+                          size_t *size)
 {
     entry_t *e = valid(ns, key) ? find(ns, key) : NULL;
     if (!e || e->type != TYPE_BLOB || !size || e->size > *size) {
@@ -216,7 +223,8 @@ bool solis_store_get_blob(const char *ns, const char *key, void *out, size_t *si
     return true;
 }
 
-bool solis_store_set_blob(const char *ns, const char *key, const void *value, size_t size)
+bool solis_store_set_blob(const char *ns, const char *key, const void *value,
+                          size_t size)
 {
     return set_bytes(ns, key, TYPE_BLOB, value, size);
 }

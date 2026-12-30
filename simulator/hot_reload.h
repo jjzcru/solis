@@ -22,7 +22,7 @@
 static void *ui_lib;
 static char ui_lib_copy[1024];
 static struct stat ui_lib_loaded; /* the build we're running */
-static struct stat ui_lib_seen;   /* the last one we noticed, waiting to settle */
+static struct stat ui_lib_seen; /* the last one we noticed, waiting to settle */
 static unsigned ui_lib_generation;
 
 static const solis_app_t *find_app(const char *id);
@@ -30,7 +30,8 @@ static const solis_app_t *find_app(const char *id);
 static bool same_file_version(const struct stat *a, const struct stat *b)
 {
     return a->st_mtimespec.tv_sec == b->st_mtimespec.tv_sec &&
-           a->st_mtimespec.tv_nsec == b->st_mtimespec.tv_nsec && a->st_size == b->st_size;
+           a->st_mtimespec.tv_nsec == b->st_mtimespec.tv_nsec &&
+           a->st_size == b->st_size;
 }
 
 static bool copy_file(const char *from, const char *to)
@@ -56,7 +57,8 @@ static bool copy_file(const char *from, const char *to)
  * build is loaded from its own copy. */
 static void *open_copy(char *copy_path, size_t len)
 {
-    snprintf(copy_path, len, "%s.%d.%u", SOLIS_UI_HOT_PATH, (int)getpid(), ui_lib_generation++);
+    snprintf(copy_path, len, "%s.%d.%u", SOLIS_UI_HOT_PATH, (int)getpid(),
+             ui_lib_generation++);
     if (!copy_file(SOLIS_UI_HOT_PATH, copy_path)) {
         fprintf(stderr, "hot reload: can't copy %s\n", SOLIS_UI_HOT_PATH);
         return NULL;
@@ -74,17 +76,21 @@ static bool find_api(void *lib, ui_api_t *out)
     *out = (ui_api_t){
         .init = (void (*)(void))dlsym(lib, "solis_ui_init"),
         .deinit = (void (*)(void))dlsym(lib, "solis_ui_deinit"),
-        .open = (void (*)(const solis_app_t *))dlsym(lib, "solis_launcher_open"),
+        .open =
+            (void (*)(const solis_app_t *))dlsym(lib, "solis_launcher_open"),
         .recents = (void (*)(void))dlsym(lib, "solis_launcher_recents"),
-        .button = (void (*)(solis_button_t, solis_press_t))dlsym(lib, "solis_ui_button"),
-        .current = (const solis_app_t *(*)(void))dlsym(lib, "solis_launcher_current"),
+        .button = (void (*)(solis_button_t, solis_press_t))dlsym(
+            lib, "solis_ui_button"),
+        .current =
+            (const solis_app_t *(*)(void))dlsym(lib, "solis_launcher_current"),
         .apps = (const solis_app_t *const *)dlsym(lib, "solis_apps"),
         .app_count = (const size_t *)dlsym(lib, "solis_app_count"),
     };
-    bool ok = out->init && out->deinit && out->open && out->recents && out->button && out->current && out->apps &&
-              out->app_count;
+    bool ok = out->init && out->deinit && out->open && out->recents &&
+              out->button && out->current && out->apps && out->app_count;
     if (!ok) {
-        fprintf(stderr, "hot reload: %s is missing a UI function\n", SOLIS_UI_HOT_PATH);
+        fprintf(stderr, "hot reload: %s is missing a UI function\n",
+                SOLIS_UI_HOT_PATH);
     }
     return ok;
 }
@@ -99,7 +105,10 @@ static void remove_copy(void)
 static bool ui_load(void)
 {
     if (stat(SOLIS_UI_HOT_PATH, &ui_lib_loaded) != 0) {
-        fprintf(stderr, "hot reload: %s not found; build it with: cmake --build build\n", SOLIS_UI_HOT_PATH);
+        fprintf(
+            stderr,
+            "hot reload: %s not found; build it with: cmake --build build\n",
+            SOLIS_UI_HOT_PATH);
         return false;
     }
     ui_lib_seen = ui_lib_loaded;
@@ -152,8 +161,10 @@ static void reload(void)
     ui.deinit();
     if (timers_use(old_base)) {
         /* An app's destroy missed an lv_timer. Keep its code loaded rather than crash. */
-        fprintf(stderr, "hot reload: a timer from the old build is still running "
-                        "(an app's destroy didn't delete it); keeping the old build in memory\n");
+        fprintf(stderr,
+                "hot reload: a timer from the old build is still running "
+                "(an app's destroy didn't delete it); keeping the old build in "
+                "memory\n");
     } else {
         dlclose(ui_lib);
         unlink(ui_lib_copy);
@@ -169,7 +180,8 @@ static void reload(void)
             ui.open(app);
         }
     }
-    printf("hot reload: reloaded%s%s\n", app_id[0] ? ", reopened " : "", app_id);
+    printf("hot reload: reloaded%s%s\n", app_id[0] ? ", reopened " : "",
+           app_id);
     fflush(stdout);
 }
 
@@ -183,7 +195,8 @@ static void hot_reload_poll(void)
     last_poll = lv_tick_get();
 
     struct stat now;
-    if (stat(SOLIS_UI_HOT_PATH, &now) != 0 || same_file_version(&now, &ui_lib_loaded)) {
+    if (stat(SOLIS_UI_HOT_PATH, &now) != 0 ||
+        same_file_version(&now, &ui_lib_loaded)) {
         return;
     }
     if (!same_file_version(&now, &ui_lib_seen)) {

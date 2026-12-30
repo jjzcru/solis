@@ -80,7 +80,8 @@ static void create_card(lv_obj_t *row, const launcher_task_t *task)
     lv_obj_remove_style_all(card);
     lv_obj_set_size(card, CARD_SIZE, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(card, 12, 0);
     lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
@@ -91,7 +92,8 @@ static void create_card(lv_obj_t *row, const launcher_task_t *task)
     lv_obj_remove_style_all(title);
     lv_obj_set_size(title, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(title, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(title, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(title, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(title, 8, 0);
     lv_obj_remove_flag(title, LV_OBJ_FLAG_CLICKABLE);
 
@@ -128,7 +130,8 @@ static void create_card(lv_obj_t *row, const launcher_task_t *task)
     if (task->snapshot) {
         lv_obj_t *image = lv_image_create(frame);
         lv_image_set_src(image, task->snapshot);
-        lv_image_set_scale(image, LV_SCALE_NONE * CARD_SIZE / SOLIS_SCREEN_SIZE);
+        lv_image_set_scale(image,
+                           LV_SCALE_NONE * CARD_SIZE / SOLIS_SCREEN_SIZE);
         lv_obj_set_size(image, CARD_SIZE, CARD_SIZE);
         lv_image_set_inner_align(image, LV_IMAGE_ALIGN_CENTER);
         lv_obj_center(image);
@@ -159,7 +162,8 @@ static void create_memory_label(lv_obj_t *screen)
     lv_obj_t *label = lv_label_create(screen);
     lv_obj_set_style_text_font(label, &lv_font_montserrat_16, 0);
     lv_obj_set_style_text_color(label, lv_color_hex(0xC6C6C6), 0);
-    lv_label_set_text_fmt(label, "%lu KB free of %lu KB", (unsigned long)free_kb, (unsigned long)total_kb);
+    lv_label_set_text_fmt(label, "%lu KB free of %lu KB",
+                          (unsigned long)free_kb, (unsigned long)total_kb);
     lv_obj_align(label, LV_ALIGN_TOP_MID, 0, 40);
 }
 
@@ -173,7 +177,8 @@ lv_obj_t *launcher_recents_create(void)
     lv_obj_set_size(row, SOLIS_SCREEN_SIZE, 260);
     lv_obj_align(row, LV_ALIGN_CENTER, 0, -6);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
     /* Padding so the first and last cards can sit in the middle. */
     lv_obj_set_style_pad_hor(row, (SOLIS_SCREEN_SIZE - CARD_SIZE) / 2, 0);
     lv_obj_set_style_pad_column(row, CARD_GAP, 0);

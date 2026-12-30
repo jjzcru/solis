@@ -44,7 +44,8 @@ typedef struct {
 void face_model_init(face_model_t *face, uint32_t seed);
 
 /* Advances by `dt` seconds. `motion` is NULL when there's no sensor. */
-void face_model_step(face_model_t *face, const solis_motion_t *motion, float dt);
+void face_model_step(face_model_t *face, const solis_motion_t *motion,
+                     float dt);
 
 /* A tap: a squashy wobble, and the next mood (happy, neutral, sad, happy...). */
 void face_model_poke(face_model_t *face);

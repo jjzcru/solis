@@ -21,13 +21,16 @@
 
 /* solis_log.h: the same format as the board's ESP-IDF logs, coloured the same
  * way, on stderr. The time is milliseconds since the simulator started. */
-void solis_log(solis_log_level_t level, const char *tag, const char *format, ...)
+void solis_log(solis_log_level_t level, const char *tag, const char *format,
+               ...)
 {
     static const char letters[] = {'E', 'W', 'I', 'D'};
-    static const char *const colours[] = {"\033[0;31m", "\033[0;33m", "\033[0;32m", ""};
+    static const char *const colours[] = {"\033[0;31m", "\033[0;33m",
+                                          "\033[0;32m", ""};
     bool colour = isatty(fileno(stderr)) && level != SOLIS_LOG_DEBUG;
 
-    fprintf(stderr, "%s%c (%u) %s: ", colour ? colours[level] : "", letters[level], (unsigned)SDL_GetTicks(), tag);
+    fprintf(stderr, "%s%c (%u) %s: ", colour ? colours[level] : "",
+            letters[level], (unsigned)SDL_GetTicks(), tag);
     va_list args;
     va_start(args, format);
     vfprintf(stderr, format, args);
@@ -117,12 +120,16 @@ bool solis_platform_portal_start(solis_portal_t *out)
     solis_portal_make_password(out->password, 10, sim_random);
     snprintf(out->url, sizeof out->url, "http://localhost:%d", PORTAL_PORT);
 
-    portal = (typeof(portal)){.running = true, .listener = socket(AF_INET, SOCK_STREAM, 0)};
+    portal = (typeof(portal)){.running = true,
+                              .listener = socket(AF_INET, SOCK_STREAM, 0)};
     int yes = 1;
     setsockopt(portal.listener, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
-    struct sockaddr_in address = {.sin_family = AF_INET, .sin_port = htons(PORTAL_PORT),
+    struct sockaddr_in address = {.sin_family = AF_INET,
+                                  .sin_port = htons(PORTAL_PORT),
                                   .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
-    if (portal.listener < 0 || bind(portal.listener, (struct sockaddr *)&address, sizeof address) != 0 ||
+    if (portal.listener < 0 ||
+        bind(portal.listener, (struct sockaddr *)&address, sizeof address) !=
+            0 ||
         listen(portal.listener, 8) != 0) {
         /* Port taken (another simulator, or the tests): carry on without it. */
         SOLIS_LOGW("sim", "setup page: port %d is busy", PORTAL_PORT);
@@ -152,7 +159,8 @@ int solis_platform_portal_clients(void)
 }
 
 /* Runs a request through the shared routes and keeps what the page submitted. */
-static const solis_portal_reply_t *route(const char *method, const char *path, const char *request_body)
+static const solis_portal_reply_t *route(const char *method, const char *path,
+                                         const char *request_body)
 {
     static char buf[4096];
     static solis_portal_reply_t reply;
@@ -162,14 +170,16 @@ static const solis_portal_reply_t *route(const char *method, const char *path, c
         if (reply.submitted) {
             portal.submitted = true;
             snprintf(portal.ssid, sizeof portal.ssid, "%s", reply.ssid);
-            snprintf(portal.password, sizeof portal.password, "%s", reply.password);
+            snprintf(portal.password, sizeof portal.password, "%s",
+                     reply.password);
         }
     }
     memset(reply.password, 0, sizeof reply.password);
     return &reply;
 }
 
-int sim_portal_request(const char *method, const char *path, const char *request_body, char *body, size_t size)
+int sim_portal_request(const char *method, const char *path,
+                       const char *request_body, char *body, size_t size)
 {
     const solis_portal_reply_t *reply = route(method, path, request_body);
     if (body && size) {
@@ -213,20 +223,26 @@ static void serve(int client)
         close(client);
         return;
     }
-    body[content_length < (long)(n - (size_t)(body - request)) ? content_length : (long)(n - (size_t)(body - request))] = '\0';
+    body[content_length < (long)(n - (size_t)(body - request))
+             ? content_length
+             : (long)(n - (size_t)(body - request))] = '\0';
     const solis_portal_reply_t *reply = route(method, path, body);
     char head[512];
     int h = snprintf(head, sizeof head,
-                     "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nCache-Control: no-store\r\n"
+                     "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: "
+                     "%zu\r\nCache-Control: no-store\r\n"
                      "Connection: close\r\n%s%s%s\r\n",
-                     reply->status, reply->reason, reply->type, reply->length, reply->location ? "Location: " : "",
-                     reply->location ? reply->location : "", reply->location ? "\r\n" : "");
+                     reply->status, reply->reason, reply->type, reply->length,
+                     reply->location ? "Location: " : "",
+                     reply->location ? reply->location : "",
+                     reply->location ? "\r\n" : "");
     send(client, head, (size_t)h, 0);
     send(client, reply->body, reply->length, 0);
     close(client);
 }
 
-bool solis_platform_portal_take(char *ssid, size_t ssid_size, char *password, size_t password_size)
+bool solis_platform_portal_take(char *ssid, size_t ssid_size, char *password,
+                                size_t password_size)
 {
     if (!portal.running) {
         return false;
@@ -275,8 +291,12 @@ void solis_platform_play(solis_sound_t sound)
         return;
     }
     if (!audio) {
-        SDL_AudioSpec want = {.freq = SOLIS_CHIME_RATE, .format = AUDIO_S16SYS, .channels = 1, .samples = 1024};
-        if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0 || !(audio = SDL_OpenAudioDevice(NULL, 0, &want, NULL, 0))) {
+        SDL_AudioSpec want = {.freq = SOLIS_CHIME_RATE,
+                              .format = AUDIO_S16SYS,
+                              .channels = 1,
+                              .samples = 1024};
+        if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0 ||
+            !(audio = SDL_OpenAudioDevice(NULL, 0, &want, NULL, 0))) {
             SOLIS_LOGW("sim", "no audio: %s", SDL_GetError());
             return;
         }
@@ -328,6 +348,18 @@ static struct {
     bool join_ok;
 } wifi;
 
+static bool routers_on = true;
+
+void sim_wifi_routers(bool on)
+{
+    routers_on = on;
+    if (!on && wifi.state == SOLIS_WIFI_CONNECTED) {
+        /* As on the board: it tries to rejoin, then gives up. */
+        wifi.state = SOLIS_WIFI_CONNECTING;
+        wifi.join_started = lv_tick_get();
+    }
+}
+
 static int network_rssi(const char *ssid)
 {
     for (int i = 0; i < SIM_NETWORK_COUNT; i++) {
@@ -350,8 +382,10 @@ static void wifi_update(void)
         wifi.scanning = false;
         wifi.scanned = true;
     }
-    if (wifi.state == SOLIS_WIFI_CONNECTING && lv_tick_elaps(wifi.join_started) >= JOIN_MS) {
-        wifi.state = wifi.join_ok ? SOLIS_WIFI_CONNECTED : SOLIS_WIFI_FAILED;
+    if (wifi.state == SOLIS_WIFI_CONNECTING &&
+        lv_tick_elaps(wifi.join_started) >= JOIN_MS) {
+        wifi.state = wifi.join_ok && routers_on ? SOLIS_WIFI_CONNECTED
+                                                : SOLIS_WIFI_FAILED;
     }
 }
 
@@ -393,7 +427,8 @@ int solis_platform_wifi_networks(solis_wifi_network_t *out, int max)
     for (int i = 0; i < SIM_NETWORK_COUNT && n < max; i++, n++) {
         snprintf(out[n].ssid, sizeof out[n].ssid, "%s", sim_networks[i].ssid);
         out[n].rssi = sim_networks[i].rssi;
-        out[n].secure = !sim_networks[i].password || sim_networks[i].password[0];
+        out[n].secure =
+            !sim_networks[i].password || sim_networks[i].password[0];
     }
     return n;
 }
@@ -406,8 +441,10 @@ void solis_platform_wifi_connect(const char *ssid, const char *password)
     snprintf(wifi.ssid, sizeof wifi.ssid, "%s", ssid);
     wifi.join_ok = false;
     for (int i = 0; i < SIM_NETWORK_COUNT; i++) {
-        if (strcmp(sim_networks[i].ssid, ssid) == 0 && sim_networks[i].password) {
-            wifi.join_ok = strcmp(sim_networks[i].password, password ? password : "") == 0;
+        if (strcmp(sim_networks[i].ssid, ssid) == 0 &&
+            sim_networks[i].password) {
+            wifi.join_ok =
+                strcmp(sim_networks[i].password, password ? password : "") == 0;
         }
     }
     wifi.state = SOLIS_WIFI_CONNECTING;
@@ -426,9 +463,22 @@ solis_wifi_state_t solis_platform_wifi_state(char *ssid, size_t size)
 {
     wifi_update();
     if (ssid && size) {
-        snprintf(ssid, size, "%s", wifi.state == SOLIS_WIFI_OFF ? "" : wifi.ssid);
+        snprintf(ssid, size, "%s",
+                 wifi.state == SOLIS_WIFI_OFF ? "" : wifi.ssid);
     }
     return wifi.state;
+}
+
+/* Made-up addresses: the IPv6 one is long, to check that it fits. */
+void solis_platform_network(solis_network_info_t *out)
+{
+    bool connected = solis_platform_wifi_state(NULL, 0) == SOLIS_WIFI_CONNECTED;
+    *out = (solis_network_info_t){.mac = "02:53:4F:4C:49:53"};
+    if (connected) {
+        snprintf(out->ipv4, sizeof out->ipv4, "192.168.100.142");
+        snprintf(out->ipv6, sizeof out->ipv6,
+                 "2001:db8:85a3:8d3:1319:8a2e:3a70:7348");
+    }
 }
 
 void solis_platform_status(solis_status_t *out)
@@ -443,7 +493,9 @@ void solis_platform_status(solis_status_t *out)
     out->charging = false;
     char ssid[SOLIS_WIFI_SSID_MAX + 1];
     solis_wifi_state_t state = solis_platform_wifi_state(ssid, sizeof ssid);
-    out->wifi_level = state == SOLIS_WIFI_OFF ? -1 : state == SOLIS_WIFI_CONNECTED ? bars(network_rssi(ssid)) : 0;
+    out->wifi_level = state == SOLIS_WIFI_OFF         ? -1
+                      : state == SOLIS_WIFI_CONNECTED ? bars(network_rssi(ssid))
+                                                      : 0;
 }
 
 bool solis_platform_memory(uint32_t *free_kb, uint32_t *total_kb)
@@ -505,9 +557,12 @@ bool solis_platform_motion(solis_motion_t *out)
     last_ms = now;
 
     /* Keys only arrive once SDL has a window; the headless tests have none. */
-    const Uint8 *keys = SDL_WasInit(SDL_INIT_VIDEO) ? SDL_GetKeyboardState(NULL) : NULL;
-    bool left = keys && keys[SDL_SCANCODE_LEFT], right = keys && keys[SDL_SCANCODE_RIGHT];
-    bool up = keys && keys[SDL_SCANCODE_UP], down = keys && keys[SDL_SCANCODE_DOWN];
+    const Uint8 *keys =
+        SDL_WasInit(SDL_INIT_VIDEO) ? SDL_GetKeyboardState(NULL) : NULL;
+    bool left = keys && keys[SDL_SCANCODE_LEFT],
+         right = keys && keys[SDL_SCANCODE_RIGHT];
+    bool up = keys && keys[SDL_SCANCODE_UP],
+         down = keys && keys[SDL_SCANCODE_DOWN];
 
     /* R: the arm hanging down, the screen facing sideways (bottom edge down).
      * Letting go is raising the watch to look at it (raise to wake). */
@@ -530,7 +585,8 @@ bool solis_platform_motion(solis_motion_t *out)
     /* Rates of turn: right edge going down turns around +y, bottom edge going down around -x. */
     out->gy = dt > 0 ? (tilt_right - prev_right) / dt : 0.0f;
     out->gx = dt > 0 ? -(tilt_down - prev_down) / dt : 0.0f;
-    out->gz = keys ? (keys[SDL_SCANCODE_Q] - keys[SDL_SCANCODE_E]) * SPIN_DPS : 0.0f;
+    out->gz =
+        keys ? (keys[SDL_SCANCODE_Q] - keys[SDL_SCANCODE_E]) * SPIN_DPS : 0.0f;
 
     /* Space: one sharp sideways knock per press. */
     bool jolting = keys && keys[SDL_SCANCODE_SPACE];

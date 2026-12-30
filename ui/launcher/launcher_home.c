@@ -68,7 +68,8 @@ void launcher_home_refresh_status(void)
     solis_platform_status(&status);
 
     if (status.time_valid) {
-        lv_label_set_text_fmt(clock_label, "%02d:%02d", status.hour, status.minute);
+        lv_label_set_text_fmt(clock_label, "%02d:%02d", status.hour,
+                              status.minute);
     } else {
         lv_label_set_text(clock_label, "--:--");
     }
@@ -77,7 +78,8 @@ void launcher_home_refresh_status(void)
         lv_obj_add_flag(battery_label, LV_OBJ_FLAG_HIDDEN);
     } else {
         lv_obj_remove_flag(battery_label, LV_OBJ_FLAG_HIDDEN);
-        lv_label_set_text(battery_label, battery_icon(status.battery_percent, status.charging));
+        lv_label_set_text(battery_label, battery_icon(status.battery_percent,
+                                                      status.charging));
     }
 
     if (status.wifi_level < 0) {
@@ -99,7 +101,8 @@ static void create_status_bar(lv_obj_t *screen)
     lv_obj_set_style_pad_top(bar, 22, 0);
     lv_obj_set_style_pad_column(bar, 12, 0);
     lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(bar, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
 
@@ -143,7 +146,8 @@ static void create_icon(lv_obj_t *page, const solis_app_t *app)
     lv_obj_remove_style_all(cell);
     lv_obj_set_size(cell, CELL_SIZE, CELL_SIZE);
     lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(cell, 10, 0);
     lv_obj_add_flag(cell, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(cell, LV_OBJ_FLAG_SCROLLABLE);
@@ -172,12 +176,14 @@ static void create_icon(lv_obj_t *page, const solis_app_t *app)
 static void update_dots(void)
 {
     uint32_t count = lv_obj_get_child_count(dots);
-    int32_t page = (lv_obj_get_scroll_x(pages) + SOLIS_SCREEN_SIZE / 2) / SOLIS_SCREEN_SIZE;
+    int32_t page = (lv_obj_get_scroll_x(pages) + SOLIS_SCREEN_SIZE / 2) /
+                   SOLIS_SCREEN_SIZE;
     for (uint32_t i = 0; i < count; i++) {
         lv_obj_t *dot = lv_obj_get_child(dots, (int32_t)i);
         bool active = (int32_t)i == page;
         lv_obj_set_size(dot, active ? DOT_ACTIVE_WIDTH : DOT_SIZE, DOT_SIZE);
-        lv_obj_set_style_bg_color(dot, lv_color_hex(active ? 0xFFFFFF : 0xC6C6C6), 0);
+        lv_obj_set_style_bg_color(
+            dot, lv_color_hex(active ? 0xFFFFFF : 0xC6C6C6), 0);
     }
 }
 
@@ -193,9 +199,12 @@ static lv_obj_t *create_page(void)
     lv_obj_remove_style_all(page);
     lv_obj_set_size(page, SOLIS_SCREEN_SIZE, PAGE_HEIGHT);
     lv_obj_set_flex_flow(page, LV_FLEX_FLOW_ROW_WRAP);
-    lv_obj_set_flex_align(page, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_flex_align(page, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
     /* Narrow the wrap width so exactly GRID_COLUMNS cells fit per row. */
-    int32_t side = (SOLIS_SCREEN_SIZE - GRID_COLUMNS * CELL_SIZE - (GRID_COLUMNS - 1) * CELL_PAD) / 2;
+    int32_t side = (SOLIS_SCREEN_SIZE - GRID_COLUMNS * CELL_SIZE -
+                    (GRID_COLUMNS - 1) * CELL_PAD) /
+                   2;
     lv_obj_set_style_pad_hor(page, side, 0);
     lv_obj_set_style_pad_row(page, CELL_PAD, 0);
     lv_obj_set_style_pad_column(page, CELL_PAD, 0);

@@ -23,6 +23,13 @@ set(SOLIS_UI_SRCS
 set(SOLIS_ICON_SIZES 16 21 24 32 48)
 include("${CMAKE_CURRENT_LIST_DIR}/../tools/icons/icons.cmake")
 
+# The version in solis.json, shown in Settings -> My device. Not in ESP-IDF's
+# first pass over this file, in script mode, where properties can't be set.
+if(NOT CMAKE_BUILD_EARLY_EXPANSION)
+    include("${CMAKE_CURRENT_LIST_DIR}/../tools/version.cmake")
+    set_source_files_properties(apps/settings/settings_app.c PROPERTIES COMPILE_DEFINITIONS "SOLIS_VERSION=\"${SOLIS_VERSION}\"")
+endif()
+
 if(ESP_PLATFORM)
     idf_component_register(SRCS ${SOLIS_UI_SRCS} INCLUDE_DIRS "include" REQUIRES lvgl)
     # ESP-IDF first evaluates this file in script mode to collect requirements,

@@ -11,7 +11,8 @@
 typedef struct {
     const solis_app_t *app;
     lv_obj_t *screen;
-    lv_draw_buf_t *snapshot; /* taken when it last went to the background; may be NULL */
+    lv_draw_buf_t
+        *snapshot; /* taken when it last went to the background; may be NULL */
 } launcher_task_t;
 
 /* Running apps, most recently used first. */

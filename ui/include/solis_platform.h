@@ -19,12 +19,13 @@ typedef struct {
     int minute;          /* 0..59 */
     int battery_percent; /* 0..100, or -1 if unknown (the icon is hidden) */
     bool charging;
-    int wifi_level;      /* -1 hidden, 0 disconnected, 1..3 signal bars */
+    int wifi_level; /* -1 hidden, 0 disconnected, 1..3 signal bars */
 } solis_status_t;
 
 void solis_platform_status(solis_status_t *out);
 
-/* The firmware's version, from `git describe` at build time (e.g. "0.1.0-3-g27efee1"). */
+/* The exact build, from `git describe` (e.g. "0.1.0-3-g27efee1"). The release's
+ * version is SOLIS_VERSION, from solis.json. */
 const char *solis_platform_version(void);
 
 /* Screen brightness, 1..100 percent. On the board it sets the panel; in the
@@ -63,13 +64,13 @@ bool solis_platform_motion(solis_motion_t *out);
  * (solis_settings.h): the platform keeps nothing across reboots. */
 typedef enum {
     SOLIS_WIFI_OFF,
-    SOLIS_WIFI_IDLE,       /* on, not connected */
+    SOLIS_WIFI_IDLE, /* on, not connected */
     SOLIS_WIFI_CONNECTING,
-    SOLIS_WIFI_CONNECTED,  /* and has an IP address */
-    SOLIS_WIFI_FAILED,     /* the last connect gave up: wrong password, out of range */
+    SOLIS_WIFI_CONNECTED, /* and has an IP address */
+    SOLIS_WIFI_FAILED, /* the last connect gave up: wrong password, out of range */
 } solis_wifi_state_t;
 
-#define SOLIS_WIFI_SSID_MAX 32     /* bytes, without the terminator */
+#define SOLIS_WIFI_SSID_MAX 32 /* bytes, without the terminator */
 #define SOLIS_WIFI_PASSWORD_MAX 64
 
 typedef struct {
@@ -87,12 +88,23 @@ bool solis_platform_wifi_scanning(void);
 /* Up to `max` networks, strongest first, each SSID once. Returns the count. */
 int solis_platform_wifi_networks(solis_wifi_network_t *out, int max);
 /* Joins a network: an empty password for an open one. Retries a few times,
- * then reports SOLIS_WIFI_FAILED. While connected, a lost connection is
- * retried by itself. */
+ * then reports SOLIS_WIFI_FAILED. A lost connection is retried the same way.
+ * Trying again after that is the UI's job (solis_settings.h). */
 void solis_platform_wifi_connect(const char *ssid, const char *password);
 void solis_platform_wifi_disconnect(void);
 /* The state, and the network being joined or joined (`ssid` may be NULL). */
 solis_wifi_state_t solis_platform_wifi_state(char *ssid, size_t size);
+
+/* This device on the network, as text; "" for what it doesn't have. The MAC
+ * address is always there; the others only while connected. `ipv6` is the global
+ * address if the network gives one, else the link-local one (fe80::...). */
+typedef struct {
+    char mac[18];
+    char ipv4[16];
+    char ipv6[46];
+} solis_network_info_t;
+
+void solis_platform_network(solis_network_info_t *out);
 
 /* Sound, through the speaker. Playing returns at once; the sound plays in the
  * background. */
@@ -124,4 +136,5 @@ void solis_platform_portal_stop(void);
 /* Devices joined to the hotspot (simulator: 1 once the page has been used). */
 int solis_platform_portal_clients(void);
 /* A network submitted from the page, once: true and filled in, or false. */
-bool solis_platform_portal_take(char *ssid, size_t ssid_size, char *password, size_t password_size);
+bool solis_platform_portal_take(char *ssid, size_t ssid_size, char *password,
+                                size_t password_size);

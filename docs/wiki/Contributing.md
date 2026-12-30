@@ -4,7 +4,7 @@
 
 - `main` is what's released; `develop` is where work lands.
 - New work starts on a feature branch: `git flow feature start <name>`, then `git flow feature finish <name>` to merge it into `develop`.
-- Releases: `git flow release start <version>` / `finish`, which merges into `main` and `develop` and tags the version (no prefix, e.g. `0.1.0`).
+- Releases: `git flow release start <version>` / `finish`, which merges into `main` and `develop` and tags the version (no prefix, e.g. `0.1.0`). On the release branch, set the same version in `solis.json`: Settings → My device shows it.
 
 ## Before merging
 

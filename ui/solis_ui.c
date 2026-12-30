@@ -17,12 +17,14 @@ void solis_ui_button(solis_button_t button, solis_press_t press)
     lv_display_trigger_activity(NULL); /* a press counts as use, like a touch */
     if (button == SOLIS_BUTTON_PWR) {
         if (press == SOLIS_PRESS_CLICK) {
-            solis_screen_set_on(!solis_screen_is_on()); /* like a phone's side button */
+            solis_screen_set_on(
+                !solis_screen_is_on()); /* like a phone's side button */
         }
         return;
     }
     if (!solis_screen_is_on()) {
-        solis_screen_set_on(true); /* a press on a dark screen wakes it, and does only that */
+        solis_screen_set_on(
+            true); /* a press on a dark screen wakes it, and does only that */
         return;
     }
     solis_launcher_button(button, press);

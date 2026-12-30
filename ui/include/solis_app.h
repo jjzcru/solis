@@ -6,7 +6,7 @@
 
 #include "lvgl.h"
 #include "solis_icons.h" /* generated: SOLIS_ICON_* and the solis_icons_<size> fonts */
-#include "solis_ui.h"    /* solis_button_t, solis_press_t */
+#include "solis_ui.h" /* solis_button_t, solis_press_t */
 
 /*
  * An app is this struct and nothing else: each app file exports exactly one
@@ -20,10 +20,12 @@
  *                    └──────────────── destroy (closed) ◀──────────┘
  */
 typedef struct solis_app {
-    const char *id;   /* stable and lowercase, e.g. "counter"; later the storage namespace */
+    const char *
+        id; /* stable and lowercase, e.g. "counter"; later the storage namespace */
     const char *name; /* shown under the icon */
-    const char *icon; /* a SOLIS_ICON_* name: any Phosphor icon, e.g. SOLIS_ICON_TIMER or SOLIS_ICON_HEART_FILL */
-    uint32_t color;   /* icon colour, 0xRRGGBB */
+    const char *
+        icon; /* a SOLIS_ICON_* name: any Phosphor icon, e.g. SOLIS_ICON_TIMER or SOLIS_ICON_HEART_FILL */
+    uint32_t color; /* icon colour, 0xRRGGBB */
 
     /* Build the app's UI on `screen` (black, not scrollable). The screen is kept
      * while the app is in the background. Keep the bottom ~40 px and the left

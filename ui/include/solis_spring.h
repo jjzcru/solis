@@ -24,22 +24,28 @@ typedef struct {
     float damping;
 } solis_spring_t;
 
-static inline solis_spring_t solis_spring(float value, float frequency, float damping)
+static inline solis_spring_t solis_spring(float value, float frequency,
+                                          float damping)
 {
-    return (solis_spring_t){.value = value, .target = value, .frequency = frequency, .damping = damping};
+    return (solis_spring_t){.value = value,
+                            .target = value,
+                            .frequency = frequency,
+                            .damping = damping};
 }
 
 static inline void solis_spring_step(solis_spring_t *s, float dt)
 {
     float w = s->frequency;
-    s->velocity += dt * (w * w * (s->target - s->value) - 2.0f * s->damping * w * s->velocity);
+    s->velocity += dt * (w * w * (s->target - s->value) -
+                         2.0f * s->damping * w * s->velocity);
     s->value += dt * s->velocity;
 }
 
 /* Steps every spring by `dt` seconds, in steps of at most 1/240 s. Long gaps
  * (a frame that came very late, or the app coming back from the background)
  * are capped at 0.1 s, so nothing jumps. */
-static inline void solis_spring_step_all(solis_spring_t *springs[], int count, float dt)
+static inline void solis_spring_step_all(solis_spring_t *springs[], int count,
+                                         float dt)
 {
     if (dt > 0.1f) {
         dt = 0.1f;

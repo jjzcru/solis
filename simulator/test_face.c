@@ -6,12 +6,12 @@
 #include "../ui/apps/face/face_model.h"
 #include "solis_spring.h"
 
-#define CHECK(condition)                                              \
-    do {                                                              \
-        if (!(condition)) {                                           \
-            fprintf(stderr, "line %d: %s\n", __LINE__, #condition);   \
-            return 1;                                                 \
-        }                                                             \
+#define CHECK(condition)                                                       \
+    do {                                                                       \
+        if (!(condition)) {                                                    \
+            fprintf(stderr, "line %d: %s\n", __LINE__, #condition);            \
+            return 1;                                                          \
+        }                                                                      \
     } while (0)
 
 static const solis_motion_t level = {.az = 1};
@@ -20,10 +20,12 @@ static const solis_motion_t level = {.az = 1};
 static solis_motion_t tilted(float right_deg, float down_deg)
 {
     float r = right_deg * 3.14159265f / 180, d = down_deg * 3.14159265f / 180;
-    return (solis_motion_t){.ax = -sinf(r), .ay = -sinf(d), .az = cosf(r) * cosf(d)};
+    return (solis_motion_t){
+        .ax = -sinf(r), .ay = -sinf(d), .az = cosf(r) * cosf(d)};
 }
 
-static face_pose_t run(face_model_t *face, const solis_motion_t *motion, float seconds)
+static face_pose_t run(face_model_t *face, const solis_motion_t *motion,
+                       float seconds)
 {
     for (float t = 0; t < seconds; t += 1.0f / 60) {
         face_model_step(face, motion, 1.0f / 60);
@@ -42,8 +44,8 @@ static int test_springs(void)
         solis_spring_step(&s, 1.0f / 240);
         peak = fmaxf(peak, s.value);
     }
-    CHECK(peak > 1.05f);              /* an underdamped spring overshoots... */
-    CHECK(solis_spring_at_rest(&s));  /* ...and settles */
+    CHECK(peak > 1.05f);             /* an underdamped spring overshoots... */
+    CHECK(solis_spring_at_rest(&s)); /* ...and settles */
 
     /* A late frame doesn't blow up a stiff spring. */
     solis_spring_t stiff = solis_spring(0, 45, 1);
@@ -64,7 +66,7 @@ static int test_eyes_follow_tilt(void)
 
     solis_motion_t right = tilted(30, 0);
     pose = run(&face, &right, 1.5f);
-    CHECK(pose.pupil_x > 0.6f);              /* rolled downhill, to the right */
+    CHECK(pose.pupil_x > 0.6f); /* rolled downhill, to the right */
     CHECK(fabsf(pose.pupil_y) < 0.1f);
 
     solis_motion_t toward_you = tilted(0, 30);
@@ -79,7 +81,8 @@ static int test_eyes_follow_tilt(void)
     solis_motion_t corner = tilted(80, 80);
     for (int i = 0; i < 120; i++) {
         pose = run(&face, &corner, 1.0f / 60);
-        CHECK(pose.pupil_x * pose.pupil_x + pose.pupil_y * pose.pupil_y <= 1.0001f);
+        CHECK(pose.pupil_x * pose.pupil_x + pose.pupil_y * pose.pupil_y <=
+              1.0001f);
     }
     return 0;
 }
@@ -136,8 +139,8 @@ static int test_jolt_surprises(void)
     face_model_step(&face, &knock, 1.0f / 60);
     face_pose_t startled = run(&face, &level, 0.3f);
     CHECK(startled.pupil_scale < calm.pupil_scale - 0.2f); /* pupils shrink */
-    CHECK(startled.upper_lid < calm.upper_lid);           /* eyes open wide */
-    CHECK(startled.mouth_width < 0.7f);                   /* "o" */
+    CHECK(startled.upper_lid < calm.upper_lid);            /* eyes open wide */
+    CHECK(startled.mouth_width < 0.7f);                    /* "o" */
 
     face_pose_t later = run(&face, &level, 2);
     CHECK(fabsf(later.pupil_scale - calm.pupil_scale) < 0.05f);
@@ -166,12 +169,13 @@ static int test_moods(void)
     face_model_t face;
     face_model_init(&face, 7);
     face_pose_t happy = run(&face, &level, 2);
-    CHECK(happy.mouth_curve > 0.8f && happy.lower_lid > 0.2f && happy.lid_tilt < 0.05f);
+    CHECK(happy.mouth_curve > 0.8f && happy.lower_lid > 0.2f &&
+          happy.lid_tilt < 0.05f);
 
     face_model_poke(&face); /* neutral */
     face_model_step(&face, &level, 0.05f);
     CHECK(face.squash.value > 0.1f); /* the poke squashes it */
-    face_model_poke(&face); /* sad */
+    face_model_poke(&face);          /* sad */
     face_pose_t sad = run(&face, &level, 2);
     CHECK(sad.mouth_curve < -0.8f);
     CHECK(sad.lid_tilt > 0.9f);
@@ -211,8 +215,10 @@ static int test_set_mood(void)
 
 int main(void)
 {
-    int (*tests[])(void) = {test_springs,        test_eyes_follow_tilt, test_gyro_flings, test_spin_makes_dizzy,
-                            test_jolt_surprises, test_blinks,           test_moods,       test_set_mood};
+    int (*tests[])(void) = {test_springs,        test_eyes_follow_tilt,
+                            test_gyro_flings,    test_spin_makes_dizzy,
+                            test_jolt_surprises, test_blinks,
+                            test_moods,          test_set_mood};
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         if (tests[i]()) {
             fprintf(stderr, "face test %zu failed\n", i + 1);
