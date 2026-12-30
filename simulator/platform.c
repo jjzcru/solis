@@ -469,6 +469,18 @@ solis_wifi_state_t solis_platform_wifi_state(char *ssid, size_t size)
     return wifi.state;
 }
 
+/* Made-up addresses: the IPv6 one is long, to check that it fits. */
+void solis_platform_network(solis_network_info_t *out)
+{
+    bool connected = solis_platform_wifi_state(NULL, 0) == SOLIS_WIFI_CONNECTED;
+    *out = (solis_network_info_t){.mac = "02:53:4F:4C:49:53"};
+    if (connected) {
+        snprintf(out->ipv4, sizeof out->ipv4, "192.168.100.142");
+        snprintf(out->ipv6, sizeof out->ipv6,
+                 "2001:db8:85a3:8d3:1319:8a2e:3a70:7348");
+    }
+}
+
 void solis_platform_status(solis_status_t *out)
 {
     time_t now = time(NULL);

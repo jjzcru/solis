@@ -30,6 +30,7 @@ See [Architecture](Architecture.md#startup). In short: `app_main` mounts NVS, st
 | `CONFIG_LV_USE_CLIB_MALLOC=y` | LVGL allocates with `malloc` instead of a fixed 64 KB pool. Blocks of 16 KB or more go to PSRAM automatically (`CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL`) |
 | `CONFIG_LV_USE_SNAPSHOT=y` | Recents cards. Without memory for one, the card shows the app's icon |
 | Montserrat 14, 16, 28, 48 | The only text fonts compiled in; `simulator/lv_conf.h` enables the same set. Icons have their own fonts |
+| `CONFIG_LWIP_IPV6_AUTOCONFIG=y` | A global IPv6 address, when the router announces one |
 | Console on USB Serial/JTAG | Logs out of the USB-C port |
 
 `firmware/sdkconfig` is generated from the defaults and isn't committed. After changing `sdkconfig.defaults`, delete `firmware/sdkconfig` so the next build picks the change up.

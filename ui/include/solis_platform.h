@@ -24,7 +24,8 @@ typedef struct {
 
 void solis_platform_status(solis_status_t *out);
 
-/* The firmware's version, from `git describe` at build time (e.g. "0.1.0-3-g27efee1"). */
+/* The exact build, from `git describe` (e.g. "0.1.0-3-g27efee1"). The release's
+ * version is SOLIS_VERSION, from solis.json. */
 const char *solis_platform_version(void);
 
 /* Screen brightness, 1..100 percent. On the board it sets the panel; in the
@@ -93,6 +94,17 @@ void solis_platform_wifi_connect(const char *ssid, const char *password);
 void solis_platform_wifi_disconnect(void);
 /* The state, and the network being joined or joined (`ssid` may be NULL). */
 solis_wifi_state_t solis_platform_wifi_state(char *ssid, size_t size);
+
+/* This device on the network, as text; "" for what it doesn't have. The MAC
+ * address is always there; the others only while connected. `ipv6` is the global
+ * address if the network gives one, else the link-local one (fe80::...). */
+typedef struct {
+    char mac[18];
+    char ipv4[16];
+    char ipv6[46];
+} solis_network_info_t;
+
+void solis_platform_network(solis_network_info_t *out);
 
 /* Sound, through the speaker. Playing returns at once; the sound plays in the
  * background. */

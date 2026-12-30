@@ -8,14 +8,17 @@
  * Once connected, SNTP sets the clock from pool.ntp.org. */
 #include "wifi.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "esp_event.h"
 #include "esp_log.h"
+#include "esp_mac.h"
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
+#include "lwip/sockets.h"
 #include "portal.h"
 #include "solis_platform.h"
 
@@ -25,6 +28,7 @@
 static const char *TAG = "wifi";
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 
+static esp_netif_t *netif;
 static bool ready;   /* initialised */
 static bool started; /* esp_wifi_start finished (STA_START) */
 /* Asked for before the radio started, or during a join (a scan can't run then):
@@ -123,6 +127,10 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             scan_wanted = false;
             start_scan();
         }
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
+        /* Turns IPv6 on. A global address follows by itself if the router
+         * announces one (CONFIG_LWIP_IPV6_AUTOCONFIG). */
+        esp_netif_create_ip6_linklocal(netif);
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_STOP) {
         started = false;
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_SCAN_DONE) {
@@ -182,7 +190,7 @@ bool wifi_init(void)
         }
     }
     if (err == ESP_OK) {
-        esp_netif_create_default_wifi_sta();
+        netif = esp_netif_create_default_wifi_sta();
         wifi_init_config_t config = WIFI_INIT_CONFIG_DEFAULT();
         err = esp_wifi_init(&config);
     }
@@ -312,6 +320,28 @@ solis_wifi_state_t solis_platform_wifi_state(char *ssid, size_t size)
     }
     portEXIT_CRITICAL(&lock);
     return s;
+}
+
+void solis_platform_network(solis_network_info_t *out)
+{
+    *out = (solis_network_info_t){0};
+    uint8_t mac[6];
+    if (esp_read_mac(mac, ESP_MAC_WIFI_STA) == ESP_OK) {
+        snprintf(out->mac, sizeof out->mac, "%02X:%02X:%02X:%02X:%02X:%02X",
+                 mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    }
+    if (solis_platform_wifi_state(NULL, 0) != SOLIS_WIFI_CONNECTED) {
+        return;
+    }
+    esp_netif_ip_info_t ip;
+    if (esp_netif_get_ip_info(netif, &ip) == ESP_OK && ip.ip.addr) {
+        esp_ip4addr_ntoa(&ip.ip, out->ipv4, sizeof out->ipv4);
+    }
+    esp_ip6_addr_t ip6;
+    if (esp_netif_get_ip6_global(netif, &ip6) == ESP_OK ||
+        esp_netif_get_ip6_linklocal(netif, &ip6) == ESP_OK) {
+        inet_ntop(AF_INET6, ip6.addr, out->ipv6, sizeof out->ipv6);
+    }
 }
 
 int wifi_signal_bars(void)

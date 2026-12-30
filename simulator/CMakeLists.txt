@@ -27,7 +27,7 @@ target_link_libraries(lvgl PUBLIC SDL2::SDL2)
 
 add_subdirectory(../ui ui)
 
-# The version shown in Settings → My device, as the firmware does it.
+# The build shown in Settings → My device (Firmware), as the firmware does it.
 execute_process(COMMAND git describe --tags --always --dirty
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     OUTPUT_VARIABLE SOLIS_SIM_VERSION OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
@@ -62,6 +62,8 @@ target_link_libraries(solis_sim_hot PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,lvgl>"
 add_dependencies(solis_sim_hot solis_ui_hot)
 
 enable_testing()
+include("${CMAKE_CURRENT_LIST_DIR}/../tools/version.cmake")
+set_source_files_properties(test_ui.c PROPERTIES COMPILE_DEFINITIONS "SOLIS_VERSION=\"${SOLIS_VERSION}\"")
 add_executable(test_ui test_ui.c platform.c store.c "${SOLIS_PORTAL_DIR}/solis_portal.c" "${SOLIS_PORTAL_PAGE_C}")
 target_link_libraries(test_ui PRIVATE solis_ui)
 add_test(NAME ui COMMAND test_ui)

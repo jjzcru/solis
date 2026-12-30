@@ -231,6 +231,29 @@ static lv_obj_t *row(lv_obj_t *c, const char *icon, uint32_t icon_color,
     return r;
 }
 
+/* Lets a row's value take more room, for a short title and a long value. */
+static void wide_value(lv_obj_t *r)
+{
+    lv_obj_set_style_max_width(lv_obj_get_child(r, -1), 190, 0);
+}
+
+/* A row for a value too long to sit beside its title (an IPv6 address): the
+ * value goes under it, on as many lines as it needs. */
+static void tall_row(lv_obj_t *c, const char *title, const char *value)
+{
+    lv_obj_t *r = row(c, NULL, 0, title, NULL, false);
+    lv_obj_set_height(r, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_ver(r, 14, 0);
+    lv_obj_set_style_pad_row(r, 6, 0);
+    lv_obj_set_flex_grow(lv_obj_get_child(r, 0), 0);
+    lv_obj_t *v = text(r, value, &lv_font_montserrat_16, SUBTLE_COLOR);
+    lv_obj_set_width(v, LV_PCT(100));
+    lv_label_set_long_mode(v, LV_LABEL_LONG_WRAP);
+}
+
 /* A slider across a card, between a small and a large icon. Its callback gets
  * VALUE_CHANGED while dragging and RELEASED at the end. */
 static lv_obj_t *slider_row(lv_obj_t *c, const char *low, const char *high,
@@ -389,6 +412,7 @@ static void device_page(void)
 
     caption(column, "System");
     lv_obj_t *system = card(column);
+    row(system, NULL, 0, "Version", SOLIS_VERSION, false);
     row(system, NULL, 0, "Platform", solis_platform_name(), false);
     row(system, NULL, 0, "Firmware", solis_platform_version(), false);
     char lvgl[16];
@@ -398,6 +422,23 @@ static void device_page(void)
     char apps[8];
     lv_snprintf(apps, sizeof apps, "%d", (int)solis_app_count);
     row(system, NULL, 0, "Apps", apps, false);
+
+    caption(column, "Network");
+    lv_obj_t *network = card(column);
+    char name[SOLIS_WIFI_SSID_MAX + 1];
+    solis_network_info_t info;
+    solis_platform_network(&info);
+    wide_value(
+        row(network, NULL, 0, "Name", wifi_summary(name, sizeof name), false));
+    wide_value(row(network, NULL, 0, "MAC address",
+                   info.mac[0] ? info.mac : "Unavailable", false));
+    wide_value(row(network, NULL, 0, "IPv4", info.ipv4[0] ? info.ipv4 : "None",
+                   false));
+    if (info.ipv6[0]) {
+        tall_row(network, "IPv6", info.ipv6);
+    } else {
+        row(network, NULL, 0, "IPv6", "None", false);
+    }
 
     caption(column, "Status");
     lv_obj_t *status = card(column);
@@ -973,8 +1014,8 @@ static void time_zone_page(void)
 /* ---- navigation ---- */
 
 /* What a page shows that can change while it's open, as text: the page is
- * redrawn when this changes. Only the list and Wi-Fi pages change by
- * themselves (a scan finishing, a join succeeding). */
+ * redrawn when this changes. Only the list, My device (its network) and the
+ * Wi-Fi pages change by themselves (a scan finishing, a join succeeding). */
 static void describe(page_t which, char *out, size_t size)
 {
     out[0] = '\0';
@@ -982,6 +1023,11 @@ static void describe(page_t which, char *out, size_t size)
                                     saved[SOLIS_WIFI_SSID_MAX + 1] = "";
     if (which == PAGE_HOME) {
         snprintf(out, size, "%s", wifi_summary(ssid, sizeof ssid));
+    } else if (which == PAGE_DEVICE) {
+        solis_network_info_t info;
+        solis_platform_network(&info);
+        snprintf(out, size, "%s|%s|%s", wifi_summary(ssid, sizeof ssid),
+                 info.ipv4, info.ipv6);
     } else if (which == PAGE_WIFI_PHONE) {
         uint32_t color;
         portal_progress(out, size, &color);

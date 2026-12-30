@@ -641,6 +641,12 @@ int main(void)
     drag((lv_point_t){center, 330}, 0, -150, 0);
     settle();
     CHECK(lv_obj_get_scroll_y(device_list) > 100);
+    /* The release's version, from solis.json, and the network: Wi-Fi is off. */
+    CHECK(has_label(lv_screen_active(), SOLIS_VERSION));
+    CHECK(has_label(lv_screen_active(), "Network"));
+    CHECK(has_label(lv_screen_active(), "02:53:4F:4C:49:53"));
+    CHECK(has_label(lv_screen_active(), "Off"));
+    CHECK(has_label(lv_screen_active(), "None"));
     swipe_back();
     settle();
 
@@ -772,6 +778,25 @@ int main(void)
     CHECK(enter_password("solis1234"));
     run_ms(1500);
     CHECK(saved_network(ssid, sizeof ssid) && strcmp(ssid, "Solis Home") == 0);
+    solis_launcher_close_all();
+    settle();
+
+    /* My device shows the network, and follows it while the page is open. */
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("My device"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Solis Home"));
+    CHECK(has_label(lv_screen_active(), "192.168.100.142"));
+    CHECK(
+        has_label(lv_screen_active(), "2001:db8:85a3:8d3:1319:8a2e:3a70:7348"));
+    solis_platform_wifi_disconnect();
+    settle();
+    CHECK(has_label(lv_screen_active(), "Not connected"));
+    CHECK(!has_label(lv_screen_active(), "192.168.100.142"));
+    solis_settings_wifi_join("Solis Home", NULL);
+    run_ms(1500);
+    CHECK(has_label(lv_screen_active(), "192.168.100.142"));
     solis_launcher_close_all();
     settle();
 

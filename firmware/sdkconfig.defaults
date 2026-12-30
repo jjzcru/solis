@@ -29,3 +29,6 @@ CONFIG_LV_USE_SNAPSHOT=y
 CONFIG_LWIP_MAX_SOCKETS=16
 # The QR code that joins the hotspot.
 CONFIG_LV_USE_QRCODE=y
+
+# A global IPv6 address, when the router announces one (Settings -> My device).
+CONFIG_LWIP_IPV6_AUTOCONFIG=y
