@@ -775,6 +775,48 @@ int main(void)
     solis_launcher_close_all();
     settle();
 
+    /* The router goes off for a long time: the watch keeps trying, and is back
+     * within the longest wait of the router's return. */
+    sim_wifi_routers(false);
+    run_ms(2000);
+    CHECK(solis_platform_wifi_state(NULL, 0) == SOLIS_WIFI_FAILED);
+    run_ms(10 * 60 * 1000);
+    CHECK(solis_platform_wifi_state(NULL, 0) != SOLIS_WIFI_CONNECTED);
+    sim_wifi_routers(true);
+    run_ms(SOLIS_WIFI_RETRY_MAX_MS + 5000);
+    CHECK(solis_platform_wifi_state(ssid, sizeof ssid) ==
+              SOLIS_WIFI_CONNECTED &&
+          strcmp(ssid, "Solis Home") == 0);
+    /* Having connected, the next wait is the short one again. */
+    sim_wifi_routers(false);
+    run_ms(2000);
+    sim_wifi_routers(true);
+    CHECK(solis_platform_wifi_state(NULL, 0) == SOLIS_WIFI_FAILED);
+    run_ms(SOLIS_WIFI_RETRY_MIN_MS + 5000);
+    CHECK(solis_platform_wifi_state(NULL, 0) == SOLIS_WIFI_CONNECTED);
+    /* A mistyped password for another network: back to the saved one. */
+    solis_settings_wifi_join("Neighbour 5G", "wrongpassword");
+    run_ms(2000);
+    CHECK(solis_platform_wifi_state(NULL, 0) == SOLIS_WIFI_FAILED);
+    run_ms(SOLIS_WIFI_RETRY_MIN_MS + 5000);
+    CHECK(solis_platform_wifi_state(ssid, sizeof ssid) ==
+              SOLIS_WIFI_CONNECTED &&
+          strcmp(ssid, "Solis Home") == 0);
+    /* Disconnecting on purpose stays disconnected. */
+    solis_platform_wifi_disconnect();
+    run_ms(SOLIS_WIFI_RETRY_MAX_MS + 5000);
+    CHECK(solis_platform_wifi_state(NULL, 0) == SOLIS_WIFI_IDLE);
+    /* The router isn't ready when Wi-Fi comes on. */
+    solis_settings_set_wifi_enabled(false);
+    sim_wifi_routers(false);
+    solis_settings_set_wifi_enabled(true);
+    run_ms(2000);
+    CHECK(solis_platform_wifi_state(NULL, 0) == SOLIS_WIFI_FAILED);
+    sim_wifi_routers(true);
+    run_ms(SOLIS_WIFI_RETRY_MIN_MS + 5000);
+    CHECK(solis_platform_wifi_state(NULL, 0) == SOLIS_WIFI_CONNECTED);
+    settle();
+
     /* Phone setup: form decoding, as the page sends it. */
     char field[SOLIS_WIFI_PASSWORD_MAX + 1];
     CHECK(solis_portal_form_value("a=1&ssid=My+Home%21&password=", "ssid",
@@ -980,7 +1022,8 @@ int main(void)
     CHECK(sim_volume() == 25);
     CHECK(strcmp(getenv("TZ"), "JST-9") == 0);
     CHECK(screen_count() == screens_at_home);
-    CHECK(timer_count() == timers_at_home);
+    CHECK(timer_count() ==
+          timers_at_home + 1); /* Wi-Fi is on now: its retry timer */
     CHECK(tap_text("Counter"));
     settle();
     CHECK(solis_launcher_current() == &counter_app);

@@ -87,8 +87,8 @@ bool solis_platform_wifi_scanning(void);
 /* Up to `max` networks, strongest first, each SSID once. Returns the count. */
 int solis_platform_wifi_networks(solis_wifi_network_t *out, int max);
 /* Joins a network: an empty password for an open one. Retries a few times,
- * then reports SOLIS_WIFI_FAILED. While connected, a lost connection is
- * retried by itself. */
+ * then reports SOLIS_WIFI_FAILED. A lost connection is retried the same way.
+ * Trying again after that is the UI's job (solis_settings.h). */
 void solis_platform_wifi_connect(const char *ssid, const char *password);
 void solis_platform_wifi_disconnect(void);
 /* The state, and the network being joined or joined (`ssid` may be NULL). */

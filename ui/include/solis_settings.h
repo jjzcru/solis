@@ -71,7 +71,14 @@ void solis_settings_set_muted(bool muted);
 size_t solis_settings_time_zone(void);
 void solis_settings_set_time_zone(size_t index);
 
-/* Wi-Fi. Turning it on (here or at startup) rejoins the saved network. */
+/* Wi-Fi. Turning it on (here or at startup) rejoins the saved network. When a
+ * join fails or a lost connection doesn't come back (the router is off or
+ * restarting), the saved network is tried again after SOLIS_WIFI_RETRY_MIN_MS,
+ * then after twice as long each time, up to SOLIS_WIFI_RETRY_MAX_MS, until it
+ * connects. Not after Disconnect, nor while the setup hotspot is open. */
+#define SOLIS_WIFI_RETRY_MIN_MS 15000
+#define SOLIS_WIFI_RETRY_MAX_MS (2 * 60 * 1000)
+
 bool solis_settings_wifi_enabled(void);
 void solis_settings_set_wifi_enabled(bool on);
 /* The saved network's name; false if none. */

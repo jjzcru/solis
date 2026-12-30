@@ -58,6 +58,23 @@ static void start_scan(void)
     }
 }
 
+/* Starts one attempt at the network. Its outcome arrives as an event, unless it
+ * can't even start (a scan was running, for one): then no event comes, so it
+ * counts as failed here, and the UI tries again later. */
+static void try_join(void)
+{
+    esp_err_t err = esp_wifi_connect();
+    if (err == ESP_OK || err == ESP_ERR_WIFI_CONN) { /* CONN: already trying */
+        return;
+    }
+    ESP_LOGW(TAG, "can't start joining %s: %s", ssid_now, esp_err_to_name(err));
+    set_state(SOLIS_WIFI_FAILED);
+    if (scan_wanted) {
+        scan_wanted = false;
+        start_scan();
+    }
+}
+
 /* Strongest first, each name once, hidden networks left out. */
 static void collect_scan(void)
 {
@@ -101,7 +118,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
         started = true;
         if (connect_wanted) {
-            esp_wifi_connect(); /* a wanted scan waits for the join */
+            try_join(); /* a wanted scan waits for the join */
         } else if (scan_wanted) {
             scan_wanted = false;
             start_scan();
@@ -123,10 +140,10 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
                      d->reason);
             retries = 0;
             set_state(SOLIS_WIFI_CONNECTING);
-            esp_wifi_connect();
+            try_join();
         } else if (retries < MAX_RETRIES) {
             retries++;
-            esp_wifi_connect();
+            try_join();
         } else {
             ESP_LOGW(TAG, "couldn't join %s (reason %d)", ssid_now, d->reason);
             connect_wanted = false;
@@ -268,7 +285,7 @@ void solis_platform_wifi_connect(const char *ssid, const char *password)
     retries = 0;
     connect_wanted = true;
     if (started) {
-        esp_wifi_connect(); /* otherwise STA_START does it */
+        try_join(); /* otherwise STA_START does it */
     }
 }
 

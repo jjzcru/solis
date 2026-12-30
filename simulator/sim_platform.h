@@ -20,6 +20,10 @@ int sim_volume(void);
 /* Whether the UI last turned the screen's light on (solis_platform_set_screen_on). */
 bool sim_screen_on(void);
 
+/* Wi-Fi: false is every router being off. A connection is lost and its rejoin
+ * fails, and so do new joins, until it's true again. */
+void sim_wifi_routers(bool on);
+
 /* The setup page without a socket: runs one request through the same routes
  * the simulator's server at http://localhost:8080 uses, and returns the reply's
  * status; `body` (may be NULL) gets the reply's body. */

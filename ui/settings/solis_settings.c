@@ -58,6 +58,16 @@ static lv_timer_t *pending_timer;
 
 static void rejoin_saved(void);
 
+/* Trying the saved network again after a failure; runs while Wi-Fi is on. */
+static struct {
+    lv_timer_t *timer;
+    bool waiting; /* a join failed, at failed_at */
+    uint32_t failed_at;
+    uint32_t delay; /* from the failure to the next try */
+} retry;
+
+static void start_retrying(void);
+
 /* The setup hotspot. */
 static struct {
     bool running;
@@ -122,6 +132,7 @@ void solis_settings_apply(void)
     if (wifi_on) {
         solis_platform_wifi_enable(true);
         rejoin_saved();
+        start_retrying();
     }
 }
 
@@ -138,6 +149,10 @@ void solis_settings_stop(void)
 {
     solis_settings_portal_stop();
     stop_watching_join();
+    if (retry.timer) {
+        lv_timer_delete(retry.timer);
+        retry.timer = NULL;
+    }
 }
 
 int solis_settings_brightness(void)
@@ -272,6 +287,40 @@ static void rejoin_saved(void)
     }
 }
 
+static void retry_tick(lv_timer_t *timer)
+{
+    (void)timer;
+    char saved[SOLIS_WIFI_SSID_MAX + 1];
+    solis_wifi_state_t state = solis_platform_wifi_state(NULL, 0);
+    if (state == SOLIS_WIFI_CONNECTED) {
+        retry.delay = SOLIS_WIFI_RETRY_MIN_MS;
+    }
+    /* The hotspot follows the station's channel, so a try would disturb the
+     * phone using it. */
+    if (state != SOLIS_WIFI_FAILED || portal.running ||
+        !solis_settings_wifi_saved(saved, sizeof saved)) {
+        retry.waiting = false;
+        return;
+    }
+    if (!retry.waiting) {
+        retry.waiting = true;
+        retry.failed_at = lv_tick_get();
+    } else if (lv_tick_elaps(retry.failed_at) >= retry.delay) {
+        retry.waiting = false;
+        retry.delay = LV_MIN(retry.delay * 2, SOLIS_WIFI_RETRY_MAX_MS);
+        rejoin_saved();
+    }
+}
+
+static void start_retrying(void)
+{
+    retry.waiting = false;
+    retry.delay = SOLIS_WIFI_RETRY_MIN_MS;
+    if (!retry.timer) {
+        retry.timer = lv_timer_create(retry_tick, 1000, NULL);
+    }
+}
+
 void solis_settings_set_wifi_enabled(bool on)
 {
     if (on && !solis_platform_wifi_available()) {
@@ -286,6 +335,7 @@ void solis_settings_set_wifi_enabled(bool on)
     SOLIS_LOGI(TAG, "Wi-Fi %s", on ? "on" : "off");
     if (on) {
         rejoin_saved();
+        start_retrying();
     }
 }
 

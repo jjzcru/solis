@@ -20,7 +20,8 @@ A network is **saved only after joining it succeeds**, as in ESP-Brookesia, so a
 How it fits together:
 
 - `firmware/main/wifi.c` runs ESP-IDF's Wi-Fi. Its events (scan done, connected, got an address, disconnected) arrive on ESP-IDF's event task; the handlers only update a little state under a lock. The UI **polls** that state (`solis_platform_wifi_state`, `_networks`, `_scanning`), so no Wi-Fi callback ever runs on the UI's task.
-- A join retries three times, then reports `SOLIS_WIFI_FAILED`. A lost connection is rejoined by itself.
+- A join retries three times, then reports `SOLIS_WIFI_FAILED`. A lost connection is rejoined the same way.
+- After that, `solis_settings.c` keeps trying the **saved** network, so the watch comes back by itself when the router restarts or wasn't ready at startup: after 15 seconds, then twice as long each time, up to every 2 minutes. It stops after Disconnect and while the setup hotspot is open.
 - A scan asked for during a join waits for the join to end (the radio can't do both).
 - ESP-IDF's own credential storage is off (`WIFI_STORAGE_RAM`); `solis_settings.c` keeps the network in the store, as plain text in NVS, as ESP-IDF itself does unless NVS encryption is on.
 

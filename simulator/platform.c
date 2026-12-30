@@ -348,6 +348,18 @@ static struct {
     bool join_ok;
 } wifi;
 
+static bool routers_on = true;
+
+void sim_wifi_routers(bool on)
+{
+    routers_on = on;
+    if (!on && wifi.state == SOLIS_WIFI_CONNECTED) {
+        /* As on the board: it tries to rejoin, then gives up. */
+        wifi.state = SOLIS_WIFI_CONNECTING;
+        wifi.join_started = lv_tick_get();
+    }
+}
+
 static int network_rssi(const char *ssid)
 {
     for (int i = 0; i < SIM_NETWORK_COUNT; i++) {
@@ -372,7 +384,8 @@ static void wifi_update(void)
     }
     if (wifi.state == SOLIS_WIFI_CONNECTING &&
         lv_tick_elaps(wifi.join_started) >= JOIN_MS) {
-        wifi.state = wifi.join_ok ? SOLIS_WIFI_CONNECTED : SOLIS_WIFI_FAILED;
+        wifi.state = wifi.join_ok && routers_on ? SOLIS_WIFI_CONNECTED
+                                                : SOLIS_WIFI_FAILED;
     }
 }
 
