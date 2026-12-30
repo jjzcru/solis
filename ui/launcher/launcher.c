@@ -65,7 +65,8 @@ static void show(lv_obj_t *screen, bool delete_old)
         /* The release that ends this gesture must not click the new screen. */
         lv_indev_wait_release(indev);
     }
-    lv_screen_load_anim(screen, LV_SCREEN_LOAD_ANIM_FADE_IN, TRANSITION_MS, 0, delete_old);
+    lv_screen_load_anim(screen, LV_SCREEN_LOAD_ANIM_FADE_IN, TRANSITION_MS, 0,
+                        delete_old);
 }
 
 /* The app on screen goes to the background: snapshot it for recents, pause it. */
@@ -75,7 +76,8 @@ static void send_foreground_to_background(void)
     if (task->snapshot) {
         lv_draw_buf_destroy(task->snapshot);
     }
-    task->snapshot = lv_snapshot_take(task->screen, LV_COLOR_FORMAT_RGB565); /* NULL if out of memory */
+    task->snapshot = lv_snapshot_take(
+        task->screen, LV_COLOR_FORMAT_RGB565); /* NULL if out of memory */
     if (task->app->pause) {
         task->app->pause();
     }
@@ -97,7 +99,8 @@ static bool leave_current_view(void)
 static void remove_task(size_t index, bool delete_screen)
 {
     launcher_task_t task = tasks[index];
-    memmove(&tasks[index], &tasks[index + 1], (task_count - index - 1) * sizeof tasks[0]);
+    memmove(&tasks[index], &tasks[index + 1],
+            (task_count - index - 1) * sizeof tasks[0]);
     task_count--;
 
     if (task.app->destroy) {
@@ -154,7 +157,8 @@ void solis_launcher_stop(void)
 
 void solis_launcher_open(const solis_app_t *app)
 {
-    if (app == NULL || transitioning() || (view == VIEW_APP && tasks[0].app == app)) {
+    if (app == NULL || transitioning() ||
+        (view == VIEW_APP && tasks[0].app == app)) {
         return;
     }
     bool delete_old = leave_current_view();
@@ -167,11 +171,13 @@ void solis_launcher_open(const solis_app_t *app)
         }
     } else {
         if (task_count == SOLIS_LAUNCHER_MAX_RUNNING) {
-            remove_task(task_count - 1, true); /* least recently used; never on screen */
+            remove_task(task_count - 1,
+                        true); /* least recently used; never on screen */
         }
         memmove(&tasks[1], &tasks[0], task_count * sizeof tasks[0]);
         task_count++;
-        tasks[0] = (launcher_task_t){.app = app, .screen = launcher_screen_create(0x000000)};
+        tasks[0] = (launcher_task_t){
+            .app = app, .screen = launcher_screen_create(0x000000)};
         app->create(tasks[0].screen);
     }
 
@@ -217,7 +223,8 @@ void solis_launcher_button(solis_button_t button, solis_press_t press)
     if (transitioning()) {
         return;
     }
-    if (view == VIEW_APP && tasks[0].app->button && tasks[0].app->button(button, press)) {
+    if (view == VIEW_APP && tasks[0].app->button &&
+        tasks[0].app->button(button, press)) {
         return;
     }
     if (press == SOLIS_PRESS_CLICK) {

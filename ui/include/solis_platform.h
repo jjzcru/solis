@@ -19,7 +19,7 @@ typedef struct {
     int minute;          /* 0..59 */
     int battery_percent; /* 0..100, or -1 if unknown (the icon is hidden) */
     bool charging;
-    int wifi_level;      /* -1 hidden, 0 disconnected, 1..3 signal bars */
+    int wifi_level; /* -1 hidden, 0 disconnected, 1..3 signal bars */
 } solis_status_t;
 
 void solis_platform_status(solis_status_t *out);
@@ -63,13 +63,13 @@ bool solis_platform_motion(solis_motion_t *out);
  * (solis_settings.h): the platform keeps nothing across reboots. */
 typedef enum {
     SOLIS_WIFI_OFF,
-    SOLIS_WIFI_IDLE,       /* on, not connected */
+    SOLIS_WIFI_IDLE, /* on, not connected */
     SOLIS_WIFI_CONNECTING,
-    SOLIS_WIFI_CONNECTED,  /* and has an IP address */
-    SOLIS_WIFI_FAILED,     /* the last connect gave up: wrong password, out of range */
+    SOLIS_WIFI_CONNECTED, /* and has an IP address */
+    SOLIS_WIFI_FAILED, /* the last connect gave up: wrong password, out of range */
 } solis_wifi_state_t;
 
-#define SOLIS_WIFI_SSID_MAX 32     /* bytes, without the terminator */
+#define SOLIS_WIFI_SSID_MAX 32 /* bytes, without the terminator */
 #define SOLIS_WIFI_PASSWORD_MAX 64
 
 typedef struct {
@@ -124,4 +124,5 @@ void solis_platform_portal_stop(void);
 /* Devices joined to the hotspot (simulator: 1 once the page has been used). */
 int solis_platform_portal_clients(void);
 /* A network submitted from the page, once: true and filled in, or false. */
-bool solis_platform_portal_take(char *ssid, size_t ssid_size, char *password, size_t password_size);
+bool solis_platform_portal_take(char *ssid, size_t ssid_size, char *password,
+                                size_t password_size);

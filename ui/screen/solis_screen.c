@@ -44,7 +44,8 @@ static void pause_drawing(bool pause)
         lv_display_enable_invalidation(display, false);
     } else {
         lv_display_enable_invalidation(display, true);
-        lv_obj_invalidate(lv_screen_active()); /* everything, since nothing was recorded */
+        lv_obj_invalidate(
+            lv_screen_active()); /* everything, since nothing was recorded */
     }
 }
 
@@ -93,7 +94,8 @@ void solis_screen_set_on(bool want)
     }
     delete_cover();
     pause_drawing(false);
-    lv_display_trigger_activity(NULL); /* a full timeout before it goes off again */
+    lv_display_trigger_activity(
+        NULL); /* a full timeout before it goes off again */
     solis_platform_set_screen_on(true);
     SOLIS_LOGI(TAG, "on");
 }
@@ -117,14 +119,16 @@ static bool raised(void)
         raise.up_since = 0;
         return false;
     }
-    if (m.az < FACING_UP_Z || fabsf(m.ax) > FACING_UP_XY || fabsf(m.ay) > FACING_UP_XY) {
+    if (m.az < FACING_UP_Z || fabsf(m.ax) > FACING_UP_XY ||
+        fabsf(m.ay) > FACING_UP_XY) {
         raise.up_since = 0;
         return false;
     }
     if (!raise.up_since) {
         raise.up_since = now ? now : 1;
     }
-    return raise.sideways_seen && lv_tick_diff(now, raise.sideways_at) <= RAISE_WINDOW_MS &&
+    return raise.sideways_seen &&
+           lv_tick_diff(now, raise.sideways_at) <= RAISE_WINDOW_MS &&
            lv_tick_elaps(raise.up_since) >= RAISE_HOLD_MS;
 }
 
@@ -133,7 +137,8 @@ static void check(lv_timer_t *timer)
     (void)timer;
     if (on) {
         int seconds = solis_settings_screen_timeout();
-        if (seconds > 0 && lv_display_get_inactive_time(NULL) >= (uint32_t)seconds * 1000) {
+        if (seconds > 0 &&
+            lv_display_get_inactive_time(NULL) >= (uint32_t)seconds * 1000) {
             solis_screen_set_on(false);
         }
     } else if (solis_settings_raise_to_wake() && raised()) {

@@ -17,9 +17,11 @@ static bool ready;
 void store_init(void)
 {
     esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES ||
+        err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         /* Full, or written by a newer NVS format: start again rather than fail. */
-        ESP_LOGW(TAG, "NVS partition unusable (%s); erasing it", esp_err_to_name(err));
+        ESP_LOGW(TAG, "NVS partition unusable (%s); erasing it",
+                 esp_err_to_name(err));
         nvs_flash_erase();
         err = nvs_flash_init();
     }
@@ -32,7 +34,8 @@ void store_init(void)
 
 static bool valid(const char *ns, const char *key)
 {
-    return ready && ns && key && ns[0] && key[0] && strlen(ns) <= SOLIS_STORE_NAME_MAX &&
+    return ready && ns && key && ns[0] && key[0] &&
+           strlen(ns) <= SOLIS_STORE_NAME_MAX &&
            strlen(key) <= SOLIS_STORE_NAME_MAX;
 }
 
@@ -46,7 +49,8 @@ static bool open_ns(const char *ns, nvs_open_mode_t mode, nvs_handle_t *handle)
     return err == ESP_OK;
 }
 
-static bool finish_write(nvs_handle_t handle, esp_err_t err, const char *ns, const char *key)
+static bool finish_write(nvs_handle_t handle, esp_err_t err, const char *ns,
+                         const char *key)
 {
     if (err == ESP_OK) {
         err = nvs_commit(handle);
@@ -78,7 +82,8 @@ bool solis_store_set_i32(const char *ns, const char *key, int32_t value)
     return finish_write(h, nvs_set_i32(h, key, value), ns, key);
 }
 
-bool solis_store_get_str(const char *ns, const char *key, char *out, size_t size)
+bool solis_store_get_str(const char *ns, const char *key, char *out,
+                         size_t size)
 {
     nvs_handle_t h;
     if (!valid(ns, key) || !open_ns(ns, NVS_READONLY, &h)) {
@@ -98,7 +103,8 @@ bool solis_store_set_str(const char *ns, const char *key, const char *value)
     return finish_write(h, nvs_set_str(h, key, value), ns, key);
 }
 
-bool solis_store_get_blob(const char *ns, const char *key, void *out, size_t *size)
+bool solis_store_get_blob(const char *ns, const char *key, void *out,
+                          size_t *size)
 {
     nvs_handle_t h;
     if (!valid(ns, key) || !size || !open_ns(ns, NVS_READONLY, &h)) {
@@ -109,7 +115,8 @@ bool solis_store_get_blob(const char *ns, const char *key, void *out, size_t *si
     return ok;
 }
 
-bool solis_store_set_blob(const char *ns, const char *key, const void *value, size_t size)
+bool solis_store_set_blob(const char *ns, const char *key, const void *value,
+                          size_t size)
 {
     nvs_handle_t h;
     if (!valid(ns, key) || !value || !open_ns(ns, NVS_READWRITE, &h)) {
@@ -128,5 +135,6 @@ bool solis_store_erase(const char *ns, const char *key)
         return true; /* no namespace, so no key */
     }
     esp_err_t err = nvs_erase_key(h, key);
-    return finish_write(h, err == ESP_ERR_NVS_NOT_FOUND ? ESP_OK : err, ns, key);
+    return finish_write(h, err == ESP_ERR_NVS_NOT_FOUND ? ESP_OK : err, ns,
+                        key);
 }

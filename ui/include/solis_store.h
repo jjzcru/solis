@@ -33,14 +33,17 @@ bool solis_store_get_i32(const char *ns, const char *key, int32_t *out);
 bool solis_store_set_i32(const char *ns, const char *key, int32_t value);
 
 /* Strings: `size` is the buffer's size; fails if the stored string doesn't fit. */
-bool solis_store_get_str(const char *ns, const char *key, char *out, size_t size);
+bool solis_store_get_str(const char *ns, const char *key, char *out,
+                         size_t size);
 bool solis_store_set_str(const char *ns, const char *key, const char *value);
 
 /* Raw bytes, for small structs. `*size` is the buffer's size on the way in and
  * the stored size on the way out. Put a version number in the struct so a later
  * layout can recognise old saves. */
-bool solis_store_get_blob(const char *ns, const char *key, void *out, size_t *size);
-bool solis_store_set_blob(const char *ns, const char *key, const void *value, size_t size);
+bool solis_store_get_blob(const char *ns, const char *key, void *out,
+                          size_t *size);
+bool solis_store_set_blob(const char *ns, const char *key, const void *value,
+                          size_t size);
 
 /* Removes a key. True if it's gone (including if it never existed). */
 bool solis_store_erase(const char *ns, const char *key);

@@ -115,8 +115,10 @@ static lv_obj_t *create_area(int32_t w, int32_t h, lv_align_t align)
 
 void launcher_gesture_create(void)
 {
-    bottom_area = create_area(BOTTOM_AREA_WIDTH, BOTTOM_AREA_HEIGHT, LV_ALIGN_BOTTOM_MID);
-    left_area = create_area(LEFT_AREA_WIDTH, LEFT_AREA_HEIGHT, LV_ALIGN_LEFT_MID);
+    bottom_area =
+        create_area(BOTTOM_AREA_WIDTH, BOTTOM_AREA_HEIGHT, LV_ALIGN_BOTTOM_MID);
+    left_area =
+        create_area(LEFT_AREA_WIDTH, LEFT_AREA_HEIGHT, LV_ALIGN_LEFT_MID);
 
     /* White bar with a dark outline, so it shows over any app. */
     indicator = lv_obj_create(lv_layer_top());
@@ -125,7 +127,8 @@ void launcher_gesture_create(void)
     lv_obj_set_style_radius(indicator, 5, 0);
     lv_obj_set_style_bg_color(indicator, lv_color_white(), 0);
     lv_obj_set_style_bg_opa(indicator, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_color(indicator, lv_color_hex(LAUNCHER_BG_COLOR), 0);
+    lv_obj_set_style_border_color(indicator, lv_color_hex(LAUNCHER_BG_COLOR),
+                                  0);
     lv_obj_set_style_border_width(indicator, 2, 0);
     lv_obj_align(indicator, LV_ALIGN_BOTTOM_MID, 0, -12);
     lv_obj_remove_flag(indicator, LV_OBJ_FLAG_CLICKABLE);

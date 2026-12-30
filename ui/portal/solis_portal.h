@@ -19,9 +19,9 @@
 #include "solis_platform.h"
 
 typedef struct {
-    int status;           /* 200, 303, 400 */
-    const char *reason;   /* "OK", "See Other", "Bad Request" */
-    const char *type;     /* content type */
+    int status;         /* 200, 303, 400 */
+    const char *reason; /* "OK", "See Other", "Bad Request" */
+    const char *type;   /* content type */
     const char *body;
     size_t length;
     const char *location; /* for 303, else NULL */
@@ -33,13 +33,15 @@ typedef struct {
 
 /* `path` may carry a query string; `body` may be NULL. `buf` holds a generated
  * body (JSON), so it must outlive sending the reply. */
-void solis_portal_handle(const char *method, const char *path, const char *body, char *buf, size_t size,
-                         solis_portal_reply_t *out);
+void solis_portal_handle(const char *method, const char *path, const char *body,
+                         char *buf, size_t size, solis_portal_reply_t *out);
 
 /* Decodes one field of a form-encoded body (`+` and %XX). False if it's
  * missing or doesn't fit. */
-bool solis_portal_form_value(const char *body, const char *key, char *out, size_t size);
+bool solis_portal_form_value(const char *body, const char *key, char *out,
+                             size_t size);
 
 /* A password for the hotspot, from `random` (any source of random numbers):
  * letters and digits that can't be mistaken for each other. */
-void solis_portal_make_password(char *out, size_t length, unsigned (*random)(void));
+void solis_portal_make_password(char *out, size_t length,
+                                unsigned (*random)(void));

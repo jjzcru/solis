@@ -35,7 +35,8 @@ static void play_chime(void)
     esp_codec_dev_set_out_vol(speaker, volume);
     int16_t samples[CHUNK];
     for (int i = 0; i < SOLIS_CHIME_SAMPLES; i += CHUNK) {
-        int n = SOLIS_CHIME_SAMPLES - i < CHUNK ? SOLIS_CHIME_SAMPLES - i : CHUNK;
+        int n =
+            SOLIS_CHIME_SAMPLES - i < CHUNK ? SOLIS_CHIME_SAMPLES - i : CHUNK;
         for (int k = 0; k < n; k++) {
             samples[k] = solis_chime_sample(i + k);
         }
@@ -49,7 +50,8 @@ static void sound_task(void *arg)
     (void)arg;
     solis_sound_t sound;
     for (;;) {
-        if (xQueueReceive(requests, &sound, portMAX_DELAY) == pdTRUE && volume > 0) {
+        if (xQueueReceive(requests, &sound, portMAX_DELAY) == pdTRUE &&
+            volume > 0) {
             play_chime();
         }
     }
@@ -63,7 +65,8 @@ bool sound_init(void)
         return false;
     }
     requests = xQueueCreate(2, sizeof(solis_sound_t));
-    if (!requests || xTaskCreate(sound_task, "sound", 4096, NULL, 4, NULL) != pdPASS) {
+    if (!requests ||
+        xTaskCreate(sound_task, "sound", 4096, NULL, 4, NULL) != pdPASS) {
         ESP_LOGW(TAG, "can't start the sound task");
         speaker = NULL;
         return false;
@@ -86,6 +89,7 @@ void solis_platform_set_volume(int percent)
 void solis_platform_play(solis_sound_t sound)
 {
     if (requests) {
-        xQueueSend(requests, &sound, 0); /* full: one is already waiting, skip this one */
+        xQueueSend(requests, &sound,
+                   0); /* full: one is already waiting, skip this one */
     }
 }

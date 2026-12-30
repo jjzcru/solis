@@ -50,7 +50,8 @@ static struct {
     char password[SOLIS_WIFI_PASSWORD_MAX + 1];
 } submission;
 
-static void on_ap_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+static void on_ap_event(void *arg, esp_event_base_t base, int32_t id,
+                        void *data)
 {
     (void)arg;
     (void)base;
@@ -88,11 +89,13 @@ static esp_err_t handle(httpd_req_t *req)
 
     char *buf = malloc(REPLY_SIZE);
     if (!buf) {
-        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+        httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                            "Out of memory");
         return ESP_OK;
     }
     solis_portal_reply_t reply;
-    solis_portal_handle(req->method == HTTP_POST ? "POST" : "GET", req->uri, body, buf, REPLY_SIZE, &reply);
+    solis_portal_handle(req->method == HTTP_POST ? "POST" : "GET", req->uri,
+                        body, buf, REPLY_SIZE, &reply);
     memset(body, 0, sizeof body); /* it may hold a password */
 
     if (reply.submitted) {
@@ -130,7 +133,9 @@ static void announce_page(const char *url)
 {
     snprintf(page_url, sizeof page_url, "%s", url);
     esp_netif_dhcps_stop(ap_netif);
-    esp_netif_dhcps_option(ap_netif, ESP_NETIF_OP_SET, ESP_NETIF_CAPTIVEPORTAL_URI, page_url, strlen(page_url));
+    esp_netif_dhcps_option(ap_netif, ESP_NETIF_OP_SET,
+                           ESP_NETIF_CAPTIVEPORTAL_URI, page_url,
+                           strlen(page_url));
     esp_netif_dhcps_start(ap_netif);
 }
 
@@ -146,8 +151,10 @@ bool solis_platform_portal_start(solis_portal_t *out)
         ap_netif = esp_netif_create_default_wifi_ap();
     }
     if (!events_registered) {
-        esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_AP_STACONNECTED, on_ap_event, NULL);
-        esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_AP_STADISCONNECTED, on_ap_event, NULL);
+        esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_AP_STACONNECTED,
+                                   on_ap_event, NULL);
+        esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_AP_STADISCONNECTED,
+                                   on_ap_event, NULL);
         events_registered = true;
     }
     if (esp_wifi_set_mode(WIFI_MODE_APSTA) != ESP_OK) {
@@ -169,7 +176,8 @@ bool solis_platform_portal_start(solis_portal_t *out)
     memcpy(config.ap.password, out->password, strlen(out->password));
     config.ap.authmode = WIFI_AUTH_WPA2_PSK;
     config.ap.max_connection = 2;
-    config.ap.channel = 1; /* moves to the station's channel when it joins a network */
+    config.ap.channel =
+        1; /* moves to the station's channel when it joins a network */
     if (esp_wifi_set_config(WIFI_IF_AP, &config) != ESP_OK) {
         ESP_LOGE(TAG, "can't set up the hotspot");
         solis_platform_portal_stop();
@@ -183,12 +191,14 @@ bool solis_platform_portal_start(solis_portal_t *out)
     snprintf(out->url, sizeof out->url, "http://%s", address);
     announce_page(out->url);
 
-    dns_server_config_t dns_config = DNS_SERVER_CONFIG_SINGLE("*", "WIFI_AP_DEF");
+    dns_server_config_t dns_config =
+        DNS_SERVER_CONFIG_SINGLE("*", "WIFI_AP_DEF");
     dns = start_dns_server(&dns_config);
 
     httpd_config_t http = HTTPD_DEFAULT_CONFIG();
     http.uri_match_fn = httpd_uri_match_wildcard;
-    http.max_open_sockets = 10; /* phones open several at once; within LWIP_MAX_SOCKETS 16 */
+    http.max_open_sockets =
+        10; /* phones open several at once; within LWIP_MAX_SOCKETS 16 */
     http.lru_purge_enable = true;
     http.stack_size = 6144;
     if (httpd_start(&server, &http) != ESP_OK) {
@@ -196,8 +206,10 @@ bool solis_platform_portal_start(solis_portal_t *out)
         solis_platform_portal_stop();
         return false;
     }
-    const httpd_uri_t get = {.uri = "/*", .method = HTTP_GET, .handler = handle};
-    const httpd_uri_t post = {.uri = "/*", .method = HTTP_POST, .handler = handle};
+    const httpd_uri_t get = {
+        .uri = "/*", .method = HTTP_GET, .handler = handle};
+    const httpd_uri_t post = {
+        .uri = "/*", .method = HTTP_POST, .handler = handle};
     httpd_register_uri_handler(server, &get);
     httpd_register_uri_handler(server, &post);
 
@@ -236,7 +248,8 @@ int solis_platform_portal_clients(void)
     return clients;
 }
 
-bool solis_platform_portal_take(char *ssid, size_t ssid_size, char *password, size_t password_size)
+bool solis_platform_portal_take(char *ssid, size_t ssid_size, char *password,
+                                size_t password_size)
 {
     bool got = false;
     portENTER_CRITICAL(&lock);

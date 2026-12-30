@@ -52,7 +52,8 @@ static void add_round_bezel(void)
     lv_obj_t *bezel = lv_obj_create(lv_layer_sys());
     lv_obj_remove_style_all(bezel);
     lv_obj_remove_flag(bezel, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_size(bezel, SOLIS_SCREEN_SIZE + 2 * border, SOLIS_SCREEN_SIZE + 2 * border);
+    lv_obj_set_size(bezel, SOLIS_SCREEN_SIZE + 2 * border,
+                    SOLIS_SCREEN_SIZE + 2 * border);
     lv_obj_set_style_radius(bezel, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_border_width(bezel, border, 0);
     lv_obj_set_style_border_color(bezel, lv_color_hex(0x303030), 0);
@@ -62,12 +63,14 @@ static void add_round_bezel(void)
 
 static int save_screenshot(const char *path)
 {
-    lv_draw_buf_t *shot = lv_snapshot_take(lv_screen_active(), LV_COLOR_FORMAT_RGB565);
+    lv_draw_buf_t *shot =
+        lv_snapshot_take(lv_screen_active(), LV_COLOR_FORMAT_RGB565);
     if (!shot) {
         return 1;
     }
     SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormatFrom(
-        shot->data, shot->header.w, shot->header.h, 16, shot->header.stride, SDL_PIXELFORMAT_RGB565);
+        shot->data, shot->header.w, shot->header.h, 16, shot->header.stride,
+        SDL_PIXELFORMAT_RGB565);
     int failed = !surface || SDL_SaveBMP(surface, path) != 0;
     if (failed) {
         fprintf(stderr, "screenshot: %s\n", SDL_GetError());
@@ -117,7 +120,8 @@ static void poll_boot_key(void)
     }
     if (!down && clicks > 0 && now - released_at > 180) {
         if (clicks <= 2) {
-            ui.button(SOLIS_BUTTON_BOOT, clicks == 1 ? SOLIS_PRESS_CLICK : SOLIS_PRESS_DOUBLE);
+            ui.button(SOLIS_BUTTON_BOOT,
+                      clicks == 1 ? SOLIS_PRESS_CLICK : SOLIS_PRESS_DOUBLE);
         }
         clicks = 0;
     }
@@ -154,7 +158,9 @@ static void run_for(uint32_t ms)
 
 static int usage(void)
 {
-    fputs("usage: solis_sim [--app <id>]... [--recents] [--screenshot <file.bmp>]\napps:", stderr);
+    fputs("usage: solis_sim [--app <id>]... [--recents] [--screenshot "
+          "<file.bmp>]\napps:",
+          stderr);
     for (size_t i = 0; i < *ui.app_count; i++) {
         fprintf(stderr, " %s", ui.apps[i]->id);
     }
@@ -175,7 +181,8 @@ int main(int argc, char **argv)
     bool recents = false;
     const char *screenshot = NULL;
     for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--app") == 0 && i + 1 < argc && app_count < SOLIS_LAUNCHER_MAX_RUNNING) {
+        if (strcmp(argv[i], "--app") == 0 && i + 1 < argc &&
+            app_count < SOLIS_LAUNCHER_MAX_RUNNING) {
             app_ids[app_count] = argv[++i];
             if (!find_app(app_ids[app_count++])) {
                 return usage();
@@ -190,7 +197,8 @@ int main(int argc, char **argv)
     }
 
     lv_init();
-    lv_display_t *display = lv_sdl_window_create(SOLIS_SCREEN_SIZE, SOLIS_SCREEN_SIZE);
+    lv_display_t *display =
+        lv_sdl_window_create(SOLIS_SCREEN_SIZE, SOLIS_SCREEN_SIZE);
     lv_sdl_window_set_title(display, "solis");
     lv_sdl_mouse_create();
 

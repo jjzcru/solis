@@ -11,7 +11,7 @@
 
 #define STORE_NS "counter" /* the app's id: its namespace in the store */
 #define STORE_KEY "taps"
-#define TAG "counter"      /* the name shown in each log line */
+#define TAG "counter" /* the name shown in each log line */
 
 static int32_t taps;
 static lv_obj_t *count_label;
@@ -120,6 +120,7 @@ const solis_app_t counter_app = {
     .color = 0x03c3cf,
     .create = create,
     .destroy = destroy,
-    .pause = save_taps, /* going home or to recents: save, so other apps see the latest count */
+    .pause =
+        save_taps, /* going home or to recents: save, so other apps see the latest count */
     .button = on_button,
 };

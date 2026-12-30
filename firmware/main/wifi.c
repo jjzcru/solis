@@ -39,7 +39,8 @@ static solis_wifi_network_t found[MAX_RECORDS];
 static int found_count;
 static bool sntp_started;
 
-static wifi_ap_record_t records[MAX_RECORDS]; /* static: the event task's stack is small */
+static wifi_ap_record_t
+    records[MAX_RECORDS]; /* static: the event task's stack is small */
 
 static void set_state(solis_wifi_state_t s)
 {
@@ -118,7 +119,8 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             return;
         }
         if (state == SOLIS_WIFI_CONNECTED) {
-            ESP_LOGW(TAG, "lost %s (reason %d), rejoining", ssid_now, d->reason);
+            ESP_LOGW(TAG, "lost %s (reason %d), rejoining", ssid_now,
+                     d->reason);
             retries = 0;
             set_state(SOLIS_WIFI_CONNECTING);
             esp_wifi_connect();
@@ -136,7 +138,8 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         }
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         const ip_event_got_ip_t *ip = data;
-        ESP_LOGI(TAG, "joined %s, address " IPSTR, ssid_now, IP2STR(&ip->ip_info.ip));
+        ESP_LOGI(TAG, "joined %s, address " IPSTR, ssid_now,
+                 IP2STR(&ip->ip_info.ip));
         retries = 0;
         set_state(SOLIS_WIFI_CONNECTED);
         if (scan_wanted) {
@@ -145,7 +148,8 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         }
         if (!sntp_started) {
             /* The clock, from the internet; time_valid turns true once it's set. */
-            esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+            esp_sntp_config_t config =
+                ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
             sntp_started = esp_netif_sntp_init(&config) == ESP_OK;
         }
     }
@@ -168,8 +172,10 @@ bool wifi_init(void)
     if (err == ESP_OK) {
         esp_wifi_set_storage(WIFI_STORAGE_RAM);
         esp_wifi_set_mode(WIFI_MODE_STA);
-        esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL);
-        esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL);
+        esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event,
+                                   NULL);
+        esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event,
+                                   NULL);
     }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Wi-Fi unavailable: %s", esp_err_to_name(err));
@@ -245,7 +251,8 @@ void solis_platform_wifi_connect(const char *ssid, const char *password)
 
     wifi_config_t config = {0};
     strncpy((char *)config.sta.ssid, ssid, sizeof config.sta.ssid);
-    strncpy((char *)config.sta.password, password ? password : "", sizeof config.sta.password);
+    strncpy((char *)config.sta.password, password ? password : "",
+            sizeof config.sta.password);
     config.sta.pmf_cfg.capable = true;
     esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &config);
 
@@ -296,7 +303,8 @@ int wifi_signal_bars(void)
         return -1;
     }
     wifi_ap_record_t ap;
-    if (state != SOLIS_WIFI_CONNECTED || esp_wifi_sta_get_ap_info(&ap) != ESP_OK) {
+    if (state != SOLIS_WIFI_CONNECTED ||
+        esp_wifi_sta_get_ap_info(&ap) != ESP_OK) {
         return 0;
     }
     return ap.rssi > -60 ? 3 : ap.rssi > -70 ? 2 : 1;

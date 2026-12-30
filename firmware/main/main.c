@@ -24,7 +24,8 @@
 
 /* solis_log.h: format the message, then hand it to ESP-IDF's logging, which adds
  * the level letter, timestamp and colour, and applies the log level settings. */
-void solis_log(solis_log_level_t level, const char *tag, const char *format, ...)
+void solis_log(solis_log_level_t level, const char *tag, const char *format,
+               ...)
 {
     char message[256];
     va_list args;
@@ -120,14 +121,16 @@ bool solis_platform_memory(uint32_t *free_kb, uint32_t *total_kb)
 
 static qmi8658_dev_t imu;
 static bool imu_ready;
-static float gyro_bias[3]; /* sensor axes, deg/s: what it reads while perfectly still */
+static float
+    gyro_bias[3]; /* sensor axes, deg/s: what it reads while perfectly still */
 
 /* Gyroscopes read a small rate even when still (about 13 deg/s on one axis on
  * this board), which would slowly drag the eyes. Average a moment of readings at
  * startup and subtract them, unless the watch was moving at the time. */
 static void measure_gyro_bias(void)
 {
-    float sum[3] = {0}, lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+    float sum[3] = {0}, lo[3] = {1e9f, 1e9f, 1e9f},
+          hi[3] = {-1e9f, -1e9f, -1e9f};
     int n = 0;
     for (int i = 0; i < 40; i++) {
         qmi8658_data_t d;
@@ -145,19 +148,22 @@ static void measure_gyro_bias(void)
     }
     for (int k = 0; k < 3; k++) {
         if (n < 20 || hi[k] - lo[k] > 8.0f) {
-            ESP_LOGW("solis", "watch moved while measuring the gyroscope offset; not correcting it");
+            ESP_LOGW("solis", "watch moved while measuring the gyroscope "
+                              "offset; not correcting it");
             return;
         }
     }
     for (int k = 0; k < 3; k++) {
         gyro_bias[k] = sum[k] / n;
     }
-    ESP_LOGI("solis", "gyroscope offset: (%.1f, %.1f, %.1f) deg/s", gyro_bias[0], gyro_bias[1], gyro_bias[2]);
+    ESP_LOGI("solis", "gyroscope offset: (%.1f, %.1f, %.1f) deg/s",
+             gyro_bias[0], gyro_bias[1], gyro_bias[2]);
 }
 
 static void motion_init(void)
 {
-    i2c_master_bus_handle_t bus = bsp_i2c_get_handle(); /* shared with touch; set up by the BSP */
+    i2c_master_bus_handle_t bus =
+        bsp_i2c_get_handle(); /* shared with touch; set up by the BSP */
     /* Waveshare's own example uses the high address; try the low one too. */
     if (qmi8658_init(&imu, bus, QMI8658_ADDRESS_HIGH) != ESP_OK &&
         qmi8658_init(&imu, bus, QMI8658_ADDRESS_LOW) != ESP_OK) {
@@ -197,13 +203,15 @@ bool solis_platform_motion(solis_motion_t *out)
 
 /* ---- buttons ---- */
 
-#define BOOT_BUTTON_GPIO 0 /* the side button labelled BOOT; also the strapping pin for download mode */
+#define BOOT_BUTTON_GPIO                                                       \
+    0 /* the side button labelled BOOT; also the strapping pin for download mode */
 
 /* A press, packed into the pointer lv_async_call carries: button << 8 | press. */
 static void deliver_press(void *packed)
 {
     intptr_t value = (intptr_t)packed;
-    solis_ui_button((solis_button_t)(value >> 8), (solis_press_t)(value & 0xFF));
+    solis_ui_button((solis_button_t)(value >> 8),
+                    (solis_press_t)(value & 0xFF));
 }
 
 /* The button component calls back from the esp_timer task, whose stack is
@@ -213,9 +221,11 @@ static void deliver_press(void *packed)
 static void send_press(solis_button_t button, solis_press_t press)
 {
     static const char *const names[] = {"click", "double click", "long press"};
-    ESP_LOGI("solis", "%s: %s", button == SOLIS_BUTTON_PWR ? "PWR" : "BOOT", names[press]);
+    ESP_LOGI("solis", "%s: %s", button == SOLIS_BUTTON_PWR ? "PWR" : "BOOT",
+             names[press]);
     if (bsp_display_lock(100) == ESP_OK) {
-        lv_async_call(deliver_press, (void *)(intptr_t)((intptr_t)button << 8 | press));
+        lv_async_call(deliver_press,
+                      (void *)(intptr_t)((intptr_t)button << 8 | press));
         bsp_display_unlock();
     }
 }
@@ -223,7 +233,8 @@ static void send_press(solis_button_t button, solis_press_t press)
 /* PWR, from the power driver's task: hand it over the same way. */
 static void on_power_button(bool long_press)
 {
-    send_press(SOLIS_BUTTON_PWR, long_press ? SOLIS_PRESS_LONG : SOLIS_PRESS_CLICK);
+    send_press(SOLIS_BUTTON_PWR,
+               long_press ? SOLIS_PRESS_LONG : SOLIS_PRESS_CLICK);
 }
 
 static void on_click(void *button, void *data)
@@ -252,15 +263,18 @@ static void buttons_init(void)
     /* Defaults: a click is reported 180 ms after release if no second press
      * follows; a long press after 1.5 s. BOOT pulls the pin low when pressed. */
     const button_config_t config = {0};
-    const button_gpio_config_t gpio = {.gpio_num = BOOT_BUTTON_GPIO, .active_level = 0};
+    const button_gpio_config_t gpio = {.gpio_num = BOOT_BUTTON_GPIO,
+                                       .active_level = 0};
     button_handle_t boot;
     if (iot_button_new_gpio_device(&config, &gpio, &boot) != ESP_OK) {
         ESP_LOGW("solis", "BOOT button unavailable");
         return;
     }
     iot_button_register_cb(boot, BUTTON_SINGLE_CLICK, NULL, on_click, NULL);
-    iot_button_register_cb(boot, BUTTON_DOUBLE_CLICK, NULL, on_double_click, NULL);
-    iot_button_register_cb(boot, BUTTON_LONG_PRESS_START, NULL, on_long_press, NULL);
+    iot_button_register_cb(boot, BUTTON_DOUBLE_CLICK, NULL, on_double_click,
+                           NULL);
+    iot_button_register_cb(boot, BUTTON_LONG_PRESS_START, NULL, on_long_press,
+                           NULL);
 }
 
 void app_main(void)
@@ -282,15 +296,16 @@ void app_main(void)
     solis_ui_init();
     bsp_display_unlock();
 
-
     buttons_init();
     power_watch_button(on_power_button);
     motion_init();
     solis_motion_t m;
     if (solis_platform_motion(&m)) {
         /* Lying face up, this should read about az = +1. */
-        ESP_LOGI("solis", "motion: a=(%.2f, %.2f, %.2f) g, rate=(%.1f, %.1f, %.1f) deg/s",
-                 m.ax, m.ay, m.az, m.gx, m.gy, m.gz);
+        ESP_LOGI(
+            "solis",
+            "motion: a=(%.2f, %.2f, %.2f) g, rate=(%.1f, %.1f, %.1f) deg/s",
+            m.ax, m.ay, m.az, m.gx, m.gy, m.gz);
     }
     ESP_LOGI("solis", "ready");
 }

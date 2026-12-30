@@ -54,9 +54,11 @@ void face_model_init(face_model_t *face, uint32_t seed)
     face->next_blink = random_between(face, 1.5f, 4.0f);
 }
 
-static const float mood_values[] = {[FACE_HAPPY] = 1.0f, [FACE_NEUTRAL] = 0.15f, [FACE_SAD] = -1.0f};
+static const float mood_values[] = {
+    [FACE_HAPPY] = 1.0f, [FACE_NEUTRAL] = 0.15f, [FACE_SAD] = -1.0f};
 
-static void update_targets(face_model_t *face, const solis_motion_t *m, float dt)
+static void update_targets(face_model_t *face, const solis_motion_t *m,
+                           float dt)
 {
     if (m) {
         /* The pupils roll downhill: opposite to what the accelerometer feels. */
@@ -92,14 +94,16 @@ static void update_targets(face_model_t *face, const solis_motion_t *m, float dt
             face->blink.target = 0.0f;
             face->blink.frequency = BLINK_OPEN_FREQ;
         }
-    } else if ((face->next_blink -= dt) <= 0 && face->dizzy.value < 0.3f && face->surprise.value < 0.3f) {
+    } else if ((face->next_blink -= dt) <= 0 && face->dizzy.value < 0.3f &&
+               face->surprise.value < 0.3f) {
         face->blink_hold = BLINK_SHUT;
         face->blink.target = 1.0f;
         face->blink.frequency = BLINK_CLOSE_FREQ;
         /* Sometimes a double blink. Sad faces blink more slowly. */
         bool twice = random_between(face, 0, 1) < 0.2f;
         float slow = face->mood.value < -0.3f ? 1.6f : 1.0f;
-        face->next_blink = twice ? 0.3f : slow * random_between(face, 2.0f, 5.5f);
+        face->next_blink =
+            twice ? 0.3f : slow * random_between(face, 2.0f, 5.5f);
     }
 }
 
@@ -109,12 +113,14 @@ void face_model_step(face_model_t *face, const solis_motion_t *motion, float dt)
     if (dt > 0.1f) {
         dt = 0.1f;
     }
-    solis_spring_t *springs[] = {&face->look_x, &face->look_y, &face->blink, &face->mood,
-                                 &face->surprise, &face->dizzy, &face->squash};
+    solis_spring_t *springs[] = {&face->look_x, &face->look_y,   &face->blink,
+                                 &face->mood,   &face->surprise, &face->dizzy,
+                                 &face->squash};
     while (dt > 0) {
         float slice = dt < 1.0f / 240.0f ? dt : 1.0f / 240.0f;
         update_targets(face, motion, slice);
-        solis_spring_step_all(springs, (int)(sizeof springs / sizeof springs[0]), slice);
+        solis_spring_step_all(springs,
+                              (int)(sizeof springs / sizeof springs[0]), slice);
         dt -= slice;
     }
 }
@@ -137,7 +143,8 @@ void face_model_set_mood(face_model_t *face, face_mood_t mood, bool instant)
 
 const char *face_mood_name(face_mood_t mood)
 {
-    static const char *const names[] = {[FACE_HAPPY] = "Happy", [FACE_NEUTRAL] = "Neutral", [FACE_SAD] = "Sad"};
+    static const char *const names[] = {
+        [FACE_HAPPY] = "Happy", [FACE_NEUTRAL] = "Neutral", [FACE_SAD] = "Sad"};
     return names[mood];
 }
 
@@ -150,8 +157,10 @@ void face_model_pose(const face_model_t *face, face_pose_t *pose)
     float happy = clampf(mood, 0, 1);
 
     /* Dizzy pupils circle; otherwise they look where the springs point. */
-    float x = face->look_x.value * (1 - dizzy) + 0.75f * dizzy * cosf(face->orbit);
-    float y = face->look_y.value * (1 - dizzy) + 0.75f * dizzy * sinf(face->orbit);
+    float x =
+        face->look_x.value * (1 - dizzy) + 0.75f * dizzy * cosf(face->orbit);
+    float y =
+        face->look_y.value * (1 - dizzy) + 0.75f * dizzy * sinf(face->orbit);
     float length = sqrtf(x * x + y * y);
     if (length > 1) {
         x /= length;

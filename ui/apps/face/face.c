@@ -14,7 +14,7 @@
 
 #define EYE_W 120
 #define EYE_H 150
-#define EYE_GAP 36 /* between the eyes */
+#define EYE_GAP 36  /* between the eyes */
 #define EYE_Y (-35) /* eye centres, from the screen centre */
 #define PUPIL 58
 #define HIGHLIGHT 16
@@ -86,7 +86,8 @@ static void create_eye(eye_t *eye, lv_obj_t *screen, int side)
     eye->side = side;
     eye->eye = shape(screen, EYE_W, EYE_H, FACE_COLOR);
     lv_obj_set_style_bg_opa(eye->eye, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_clip_corner(eye->eye, true, 0); /* lids and pupil stay inside the eye */
+    lv_obj_set_style_clip_corner(eye->eye, true,
+                                 0); /* lids and pupil stay inside the eye */
     eye->sclera = shape(eye->eye, EYE_W, EYE_H, EYE_COLOR);
 
     eye->pupil = shape(eye->eye, PUPIL, PUPIL, PUPIL_COLOR);
@@ -106,8 +107,8 @@ static void create_eye(eye_t *eye, lv_obj_t *screen, int side)
  * object in the top-left corner. */
 static void place(lv_obj_t *obj, lv_align_t align, int32_t x, int32_t y)
 {
-    if (lv_obj_get_style_align(obj, LV_PART_MAIN) != align || lv_obj_get_x_aligned(obj) != x ||
-        lv_obj_get_y_aligned(obj) != y) {
+    if (lv_obj_get_style_align(obj, LV_PART_MAIN) != align ||
+        lv_obj_get_x_aligned(obj) != x || lv_obj_get_y_aligned(obj) != y) {
         lv_obj_align(obj, align, x, y);
     }
 }
@@ -132,7 +133,8 @@ static void draw_eye(eye_t *e, const face_pose_t *p)
     int32_t pupil = (int32_t)lroundf(PUPIL * p->pupil_scale);
     resize(e->pupil, pupil, pupil);
     float reach_x = (w - pupil) / 2.0f - 6, reach_y = (h - pupil) / 2.0f - 6;
-    place(e->pupil, LV_ALIGN_CENTER, (int32_t)lroundf(p->pupil_x * reach_x), (int32_t)lroundf(p->pupil_y * reach_y));
+    place(e->pupil, LV_ALIGN_CENTER, (int32_t)lroundf(p->pupil_x * reach_x),
+          (int32_t)lroundf(p->pupil_y * reach_y));
 
     /* The upper lid's bottom edge comes down to upper_lid of the eye's height,
      * pivoting on the middle of that edge. Sad: the inner corner rises. */
@@ -149,7 +151,8 @@ static void draw_eye(eye_t *e, const face_pose_t *p)
     }
 
     /* Happy: a round lower lid rises, giving smiling eyes. */
-    place(e->lower_lid, LV_ALIGN_TOP_MID, 0, h - (int32_t)lroundf(p->lower_lid * h));
+    place(e->lower_lid, LV_ALIGN_TOP_MID, 0,
+          h - (int32_t)lroundf(p->lower_lid * h));
 }
 
 static void draw_mouth(const face_pose_t *p)
@@ -158,10 +161,13 @@ static void draw_mouth(const face_pose_t *p)
     float lift = p->mouth_curve * MOUTH_DEPTH;
     bool changed = false;
     for (int i = 0; i < MOUTH_POINTS; i++) {
-        float t = -1 + 2.0f * i / (MOUTH_POINTS - 1); /* -1..1 across the mouth */
-        lv_value_precise_t x = (lv_value_precise_t)lroundf(MOUTH_W / 2 + 10 + t * half);
+        float t =
+            -1 + 2.0f * i / (MOUTH_POINTS - 1); /* -1..1 across the mouth */
+        lv_value_precise_t x =
+            (lv_value_precise_t)lroundf(MOUTH_W / 2 + 10 + t * half);
         /* A parabola: a smile lifts the corners, a frown drops them. */
-        lv_value_precise_t y = (lv_value_precise_t)lroundf(MOUTH_DEPTH + 8 - lift * t * t + lift / 2);
+        lv_value_precise_t y = (lv_value_precise_t)lroundf(
+            MOUTH_DEPTH + 8 - lift * t * t + lift / 2);
         changed |= mouth_points[i].x != x || mouth_points[i].y != y;
         mouth_points[i] = (lv_point_precise_t){x, y};
     }

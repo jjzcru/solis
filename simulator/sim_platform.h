@@ -24,4 +24,5 @@ bool sim_screen_on(void);
  * the simulator's server at http://localhost:8080 uses, and returns the reply's
  * status; `body` (may be NULL) gets the reply's body. */
 #include "solis_portal.h"
-int sim_portal_request(const char *method, const char *path, const char *request_body, char *body, size_t size);
+int sim_portal_request(const char *method, const char *path,
+                       const char *request_body, char *body, size_t size);

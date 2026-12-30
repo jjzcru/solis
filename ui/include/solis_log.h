@@ -27,8 +27,8 @@ typedef enum {
     SOLIS_LOG_DEBUG,
 } solis_log_level_t;
 
-void solis_log(solis_log_level_t level, const char *tag, const char *format, ...)
-    __attribute__((format(printf, 3, 4)));
+void solis_log(solis_log_level_t level, const char *tag, const char *format,
+               ...) __attribute__((format(printf, 3, 4)));
 
 #define SOLIS_LOGE(tag, ...) solis_log(SOLIS_LOG_ERROR, tag, __VA_ARGS__)
 #define SOLIS_LOGW(tag, ...) solis_log(SOLIS_LOG_WARN, tag, __VA_ARGS__)
