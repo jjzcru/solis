@@ -47,8 +47,7 @@ solis/
 ├── tools/
 │   ├── dev/sim.sh, fw.sh       the tasks every editor runs
 │   └── icons/                  generates the icon fonts from Phosphor (Node.js)
-├── docs/wiki/                  this wiki (published by .github/workflows/wiki.yml)
-├── .github/workflows/          the wiki sync
+├── docs/wiki/                  this documentation
 ├── .vscode/                    VS Code tasks, debug configs, IntelliSense
 └── .zed/                       Zed tasks, debug configs, clangd settings
 ```

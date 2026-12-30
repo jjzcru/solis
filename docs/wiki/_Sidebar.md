@@ -1,4 +1,4 @@
-### solis wiki
+### solis documentation
 
 **Start here**
 
