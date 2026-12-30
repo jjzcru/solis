@@ -1,6 +1,7 @@
 /* The face's behaviour (ui/apps/face/face_model.c), without drawing anything. */
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "../ui/apps/face/face_model.h"
 #include "solis_spring.h"
@@ -183,10 +184,35 @@ static int test_moods(void)
     return 0;
 }
 
+static int test_set_mood(void)
+{
+    face_model_t face;
+    face_model_init(&face, 7);
+    run(&face, &level, 2);
+
+    /* Instantly: the very next pose is fully sad, with no easing. */
+    face_model_set_mood(&face, FACE_SAD, true);
+    face_pose_t pose;
+    face_model_pose(&face, &pose);
+    CHECK(face.mood_level == FACE_SAD && pose.mouth_curve < -0.95f);
+
+    /* Otherwise it eases in. */
+    face_model_set_mood(&face, FACE_HAPPY, false);
+    pose = run(&face, &level, 0.1f);
+    CHECK(pose.mouth_curve < 0.5f);
+    pose = run(&face, &level, 2);
+    CHECK(pose.mouth_curve > 0.9f);
+
+    CHECK(strcmp(face_mood_name(FACE_HAPPY), "Happy") == 0);
+    CHECK(strcmp(face_mood_name(FACE_NEUTRAL), "Neutral") == 0);
+    CHECK(strcmp(face_mood_name(FACE_SAD), "Sad") == 0);
+    return 0;
+}
+
 int main(void)
 {
     int (*tests[])(void) = {test_springs,        test_eyes_follow_tilt, test_gyro_flings, test_spin_makes_dizzy,
-                            test_jolt_surprises, test_blinks,           test_moods};
+                            test_jolt_surprises, test_blinks,           test_moods,       test_set_mood};
     for (size_t i = 0; i < sizeof tests / sizeof tests[0]; i++) {
         if (tests[i]()) {
             fprintf(stderr, "face test %zu failed\n", i + 1);

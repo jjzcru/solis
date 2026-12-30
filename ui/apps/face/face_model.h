@@ -49,4 +49,11 @@ void face_model_step(face_model_t *face, const solis_motion_t *motion, float dt)
 /* A tap: a squashy wobble, and the next mood (happy, neutral, sad, happy...). */
 void face_model_poke(face_model_t *face);
 
+/* Sets the mood. `instant` jumps straight to it (for a face not on screen yet);
+ * otherwise it eases in like any other mood change. */
+void face_model_set_mood(face_model_t *face, face_mood_t mood, bool instant);
+
+/* "Happy", "Neutral" or "Sad". */
+const char *face_mood_name(face_mood_t mood);
+
 void face_model_pose(const face_model_t *face, face_pose_t *pose);

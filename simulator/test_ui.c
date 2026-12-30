@@ -9,6 +9,7 @@
 
 extern const solis_app_t counter_app;
 extern const solis_app_t about_app;
+extern const solis_app_t face_app;
 
 static uint8_t pixels[SOLIS_SCREEN_SIZE * 40 * 2];
 static uint32_t now_ms;
@@ -327,20 +328,26 @@ int main(void)
     settle();
     int32_t saved = 0;
     CHECK(solis_store_get_i32("counter", "taps", &saved) && saved == 42);
-    /* ...so another app can read it: Face shows Counter's count. */
+    /* ...so another app can read it: Face starts sad on an even count... */
     CHECK(tap_text("Face"));
     settle();
-    CHECK(has_label(lv_screen_active(), "Counter: 42 taps"));
-    /* And when Counter changes it, Face shows the new count when it comes back. */
+    CHECK(has_label(lv_screen_active(), "Sad"));
+    /* ...and a tap moves it on to the next mood, sad to happy. */
+    tap(center, center);
+    CHECK(has_label(lv_screen_active(), "Happy"));
+    /* When Counter's count changes, Face starts again from it when it comes back:
+     * odd starts happy. */
     solis_launcher_open(&counter_app);
     settle();
     tap(center, center);
     solis_launcher_close(&counter_app); /* closing saves too */
     settle();
     CHECK(solis_store_get_i32("counter", "taps", &saved) && saved == 43);
-    CHECK(tap_text("Face"));
+    solis_launcher_open(&face_app);
     settle();
-    CHECK(has_label(lv_screen_active(), "Counter: 43 taps"));
+    CHECK(has_label(lv_screen_active(), "Happy"));
+    tap(center, center);
+    CHECK(has_label(lv_screen_active(), "Neutral"));
     solis_launcher_close_all();
     settle();
 

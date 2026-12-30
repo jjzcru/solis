@@ -10,6 +10,12 @@
 #define DIZZY_SPIN_DPS 150.0f
 /* A jolt: acceleration this far from 1 g. */
 #define JOLT_G 0.7f
+/* Blinks close quickly and open more slowly, like real eyelids (about a third
+ * of a second in all). BLINK_SHUT is how long the lid is held down, counting
+ * the time it takes to close. */
+#define BLINK_CLOSE_FREQ 32.0f
+#define BLINK_OPEN_FREQ 15.0f
+#define BLINK_SHUT 0.18f
 
 static float clampf(float x, float lo, float hi)
 {
@@ -33,8 +39,8 @@ void face_model_init(face_model_t *face, uint32_t seed)
         /* Lively: overshoots a bit, like googly eyes. */
         .look_x = solis_spring(0, 14, 0.45f),
         .look_y = solis_spring(0, 14, 0.45f),
-        /* Eyelids are fast and don't bounce. */
-        .blink = solis_spring(0, 45, 1.0f),
+        /* Eyelids don't bounce; their speed is set per blink (see BLINK_*). */
+        .blink = solis_spring(0, BLINK_OPEN_FREQ, 1.0f),
         /* Moods change slowly and smoothly, like the seal's sigh. */
         .mood = solis_spring(1, 5, 0.9f),
         .surprise = solis_spring(0, 18, 0.6f),
@@ -47,6 +53,8 @@ void face_model_init(face_model_t *face, uint32_t seed)
     };
     face->next_blink = random_between(face, 1.5f, 4.0f);
 }
+
+static const float mood_values[] = {[FACE_HAPPY] = 1.0f, [FACE_NEUTRAL] = 0.15f, [FACE_SAD] = -1.0f};
 
 static void update_targets(face_model_t *face, const solis_motion_t *m, float dt)
 {
@@ -75,20 +83,23 @@ static void update_targets(face_model_t *face, const solis_motion_t *m, float dt
     face->surprise_hold -= dt;
     face->surprise.target = face->surprise_hold > 0 ? 1.0f : 0.0f;
 
-    static const float moods[] = {[FACE_HAPPY] = 1.0f, [FACE_NEUTRAL] = 0.15f, [FACE_SAD] = -1.0f};
-    face->mood.target = moods[face->mood_level];
+    face->mood.target = mood_values[face->mood_level];
 
     /* Blinking: shut briefly every few seconds; not while dizzy or startled. */
     if (face->blink_hold > 0) {
         face->blink_hold -= dt;
-        face->blink.target = face->blink_hold > 0 ? 1.0f : 0.0f;
+        if (face->blink_hold <= 0) {
+            face->blink.target = 0.0f;
+            face->blink.frequency = BLINK_OPEN_FREQ;
+        }
     } else if ((face->next_blink -= dt) <= 0 && face->dizzy.value < 0.3f && face->surprise.value < 0.3f) {
-        face->blink_hold = 0.09f;
+        face->blink_hold = BLINK_SHUT;
         face->blink.target = 1.0f;
+        face->blink.frequency = BLINK_CLOSE_FREQ;
         /* Sometimes a double blink. Sad faces blink more slowly. */
         bool twice = random_between(face, 0, 1) < 0.2f;
         float slow = face->mood.value < -0.3f ? 1.6f : 1.0f;
-        face->next_blink = twice ? 0.25f : slow * random_between(face, 2.0f, 5.5f);
+        face->next_blink = twice ? 0.3f : slow * random_between(face, 2.0f, 5.5f);
     }
 }
 
@@ -112,6 +123,22 @@ void face_model_poke(face_model_t *face)
 {
     face->squash.velocity += 9.0f;
     face->mood_level = (face->mood_level + 1) % 3;
+}
+
+void face_model_set_mood(face_model_t *face, face_mood_t mood, bool instant)
+{
+    face->mood_level = mood;
+    face->mood.target = mood_values[mood];
+    if (instant) {
+        face->mood.value = face->mood.target;
+        face->mood.velocity = 0;
+    }
+}
+
+const char *face_mood_name(face_mood_t mood)
+{
+    static const char *const names[] = {[FACE_HAPPY] = "Happy", [FACE_NEUTRAL] = "Neutral", [FACE_SAD] = "Sad"};
+    return names[mood];
 }
 
 void face_model_pose(const face_model_t *face, face_pose_t *pose)

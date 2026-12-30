@@ -29,8 +29,16 @@
 #define PUPIL_COLOR 0x141414
 #define FACE_COLOR 0x000000 /* the lids are cut from the background */
 
+/* Each eye is a transparent, clipping container holding the white, the pupil
+ * and the lids. The white must be a child, not the container's own background:
+ * then the white and the lids are drawn together in one layer, the lids cover
+ * the white fully, and the rounded edge is cut once. With the white as the
+ * container's background, its anti-aliased edge and the clipped lids' edge were
+ * drawn separately and left a faint white line around the lids. */
 typedef struct {
-    lv_obj_t *eye, *pupil, *upper_lid, *lower_lid;
+    lv_obj_t *eye;    /* transparent: only clips its children */
+    lv_obj_t *sclera; /* the white */
+    lv_obj_t *pupil, *upper_lid, *lower_lid;
     int side; /* -1 left, +1 right */
 } eye_t;
 
@@ -40,17 +48,22 @@ static lv_obj_t *mouth;
 static lv_point_precise_t mouth_points[MOUTH_POINTS];
 static lv_timer_t *timer;
 static uint32_t last_tick;
-static lv_obj_t *taps_label;
+static lv_obj_t *mood_label;
 
-/* Reads another app's saved value: Counter stores its count as "counter"/"taps". */
-static void show_counter_taps(void)
+/* The face starts in a mood set by another app's saved value: Counter's count
+ * ("counter"/"taps"). Odd starts happy; even, including zero or never counted,
+ * starts sad. Applied each time the face comes on screen, instantly, since it
+ * isn't visible yet. */
+static void start_mood_from_counter(void)
 {
-    int32_t taps;
-    if (solis_store_get_i32("counter", "taps", &taps)) {
-        lv_label_set_text_fmt(taps_label, "Counter: %d %s", (int)taps, taps == 1 ? "tap" : "taps");
-    } else {
-        lv_label_set_text(taps_label, "Counter: no taps yet");
-    }
+    int32_t taps = 0;
+    solis_store_get_i32("counter", "taps", &taps);
+    face_model_set_mood(&model, taps % 2 != 0 ? FACE_HAPPY : FACE_SAD, true);
+}
+
+static void show_mood(void)
+{
+    lv_label_set_text(mood_label, face_mood_name(model.mood_level));
 }
 
 /* ---- drawing ---- */
@@ -71,8 +84,10 @@ static lv_obj_t *shape(lv_obj_t *parent, int32_t w, int32_t h, uint32_t color)
 static void create_eye(eye_t *eye, lv_obj_t *screen, int side)
 {
     eye->side = side;
-    eye->eye = shape(screen, EYE_W, EYE_H, EYE_COLOR);
+    eye->eye = shape(screen, EYE_W, EYE_H, FACE_COLOR);
+    lv_obj_set_style_bg_opa(eye->eye, LV_OPA_TRANSP, 0);
     lv_obj_set_style_clip_corner(eye->eye, true, 0); /* lids and pupil stay inside the eye */
+    eye->sclera = shape(eye->eye, EYE_W, EYE_H, EYE_COLOR);
 
     eye->pupil = shape(eye->eye, PUPIL, PUPIL, PUPIL_COLOR);
     lv_obj_t *highlight = shape(eye->pupil, HIGHLIGHT, HIGHLIGHT, EYE_COLOR);
@@ -85,10 +100,14 @@ static void create_eye(eye_t *eye, lv_obj_t *screen, int side)
     eye->lower_lid = shape(eye->eye, LOWER_LID, LOWER_LID, FACE_COLOR);
 }
 
-/* Moves or resizes only when the pixels change, so a still face costs no redraws. */
+/* Moves or resizes only when the pixels change, so a still face costs no redraws.
+ * The alignment is compared too: a new object's offsets are already 0, so a
+ * first request for (0, 0) would otherwise never set the alignment, leaving the
+ * object in the top-left corner. */
 static void place(lv_obj_t *obj, lv_align_t align, int32_t x, int32_t y)
 {
-    if (lv_obj_get_x_aligned(obj) != x || lv_obj_get_y_aligned(obj) != y) {
+    if (lv_obj_get_style_align(obj, LV_PART_MAIN) != align || lv_obj_get_x_aligned(obj) != x ||
+        lv_obj_get_y_aligned(obj) != y) {
         lv_obj_align(obj, align, x, y);
     }
 }
@@ -107,6 +126,8 @@ static void draw_eye(eye_t *e, const face_pose_t *p)
     int32_t h = (int32_t)lroundf(EYE_H * (1 - 0.2f * p->squash));
     resize(e->eye, w, h);
     place(e->eye, LV_ALIGN_CENTER, e->side * (EYE_W + EYE_GAP) / 2, EYE_Y);
+    resize(e->sclera, w, h);
+    place(e->sclera, LV_ALIGN_CENTER, 0, 0);
 
     int32_t pupil = (int32_t)lroundf(PUPIL * p->pupil_scale);
     resize(e->pupil, pupil, pupil);
@@ -194,12 +215,14 @@ static void set_opa(void *obj, int32_t opa)
 static void on_tap(lv_event_t *e)
 {
     (void)e;
-    face_model_poke(&model);
+    face_model_poke(&model); /* the next mood */
+    show_mood();
 }
 
 static void create(lv_obj_t *screen)
 {
     face_model_init(&model, lv_tick_get() | 1);
+    start_mood_from_counter();
     lv_obj_add_flag(screen, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(screen, on_tap, LV_EVENT_CLICKED, NULL);
 
@@ -221,11 +244,11 @@ static void create(lv_obj_t *screen)
     lv_label_set_text(hint, "Tilt me, spin me, tap me");
     lv_obj_align(hint, LV_ALIGN_CENTER, 0, 180);
 
-    taps_label = lv_label_create(screen);
-    lv_obj_set_style_text_font(taps_label, &lv_font_montserrat_16, 0);
-    lv_obj_set_style_text_color(taps_label, lv_color_hex(0x8E8E93), 0);
-    lv_obj_align(taps_label, LV_ALIGN_CENTER, 0, 152);
-    show_counter_taps();
+    mood_label = lv_label_create(screen);
+    lv_obj_set_style_text_font(mood_label, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_color(mood_label, lv_color_hex(0x8E8E93), 0);
+    lv_obj_align(mood_label, LV_ALIGN_CENTER, 0, 152);
+    show_mood();
     lv_anim_t a;
     lv_anim_init(&a);
     lv_anim_set_var(&a, hint);
@@ -243,7 +266,7 @@ static void create(lv_obj_t *screen)
 static void destroy(void)
 {
     stop_timer();
-    taps_label = NULL; /* deleted with the screen */
+    mood_label = NULL; /* deleted with the screen */
 }
 
 /* In the background, stop reading the sensor and redrawing. */
@@ -255,7 +278,9 @@ static void pause_app(void)
 /* Coming back: Counter may have changed its count meanwhile. */
 static void resume_app(void)
 {
-    show_counter_taps();
+    start_mood_from_counter();
+    show_mood();
+    draw();
     start_timer();
 }
 
