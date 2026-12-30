@@ -275,7 +275,8 @@ void solis_platform_wifi_connect(const char *ssid, const char *password)
     esp_wifi_disconnect();
 
     wifi_config_t config = {0};
-    strncpy((char *)config.sta.ssid, ssid, sizeof config.sta.ssid);
+    /* A 32-byte name fills the field, with no terminator: ESP-IDF allows it. */
+    memcpy(config.sta.ssid, ssid, strnlen(ssid, sizeof config.sta.ssid));
     strncpy((char *)config.sta.password, password ? password : "",
             sizeof config.sta.password);
     config.sta.pmf_cfg.capable = true;
