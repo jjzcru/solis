@@ -8,8 +8,33 @@
 #
 # Sets up ESP-IDF itself (from $IDF_PATH, or ~/esp/esp-idf) with Homebrew's
 # Python 3.12, and finds the board's port.
+#
+# SOLIS_DEBUG=1, in .env at the root or before the command, builds for debugging
+# instead of for speed. The debug build has its own folder and sdkconfig, in
+# firmware/build-debug, so switching rebuilds nothing.
 set -euo pipefail
 cd "${0:A:h}/../../firmware"
+
+# Only this setting is read from .env; the file isn't run as a script.
+if [[ -z ${SOLIS_DEBUG:-} && -f ../.env ]]; then
+    SOLIS_DEBUG=$(sed -nE 's/^[[:space:]]*SOLIS_DEBUG[[:space:]]*=[[:space:]]*"?([^"#[:space:]]*).*/\1/p' ../.env | tail -1)
+fi
+case ${(L)SOLIS_DEBUG:-0} in
+1 | true | yes | on)
+    echo "Firmware: debug build (SOLIS_DEBUG=$SOLIS_DEBUG)"
+    idf_args=(-B build-debug -DSDKCONFIG=build-debug/sdkconfig
+        "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.debug")
+    ;;
+0 | false | no | off)
+    echo "Firmware: release build, for speed"
+    idf_args=()
+    ;;
+*)
+    echo "SOLIS_DEBUG is \"$SOLIS_DEBUG\": use 1 or 0 (see .env.example)." >&2
+    exit 2
+    ;;
+esac
+
 export PATH="/opt/homebrew/opt/python@3.12/libexec/bin:/opt/homebrew/bin:$PATH"
 IDF_PATH=${IDF_PATH:-$HOME/esp/esp-idf}
 
@@ -31,10 +56,10 @@ port() {
 }
 
 case ${1:-build} in
-build) idf.py build ;;
-flash) idf.py -p "$(port)" flash ;;
-monitor) idf.py -p "$(port)" monitor ;;
-flash-monitor) idf.py -p "$(port)" flash monitor ;;
+build) idf.py "${idf_args[@]}" build ;;
+flash) idf.py "${idf_args[@]}" -p "$(port)" flash ;;
+monitor) idf.py "${idf_args[@]}" -p "$(port)" monitor ;;
+flash-monitor) idf.py "${idf_args[@]}" -p "$(port)" flash monitor ;;
 *)
     echo "usage: tools/dev/fw.sh build|flash|monitor|flash-monitor" >&2
     exit 2

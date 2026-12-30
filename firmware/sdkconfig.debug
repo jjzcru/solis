@@ -1,0 +1,2 @@
+# Added to sdkconfig.defaults when SOLIS_DEBUG=1 (.env; see tools/dev/fw.sh).
+CONFIG_COMPILER_OPTIMIZATION_DEBUG=y

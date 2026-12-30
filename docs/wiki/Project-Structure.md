@@ -2,6 +2,7 @@
 
 ```
 solis/
+├── .env.example                copy to .env for your own build settings (SOLIS_DEBUG)
 ├── solis.json                  the project's name and version, read by both builds
 ├── CMakeLists.txt              host build from the root: the simulator and its tests
 ├── ui/                         the shared UI, built for every host
@@ -56,6 +57,7 @@ solis/
 │   ├── main/dns_server.c, .h   from ESP-IDF's captive portal example: every name leads to the watch
 │   ├── main/idf_component.yml  the Waveshare BSP, qmi8658 driver, button component
 │   ├── sdkconfig.defaults      chip, flash, PSRAM, LVGL options
+│   ├── sdkconfig.debug         added for debug builds
 │   ├── partitions.csv
 │   └── .clangd                 lets clangd read the firmware's compile commands
 ├── tools/
@@ -69,7 +71,7 @@ solis/
 └── .zed/                       Zed tasks, debug configs, clangd settings
 ```
 
-Generated and ignored: `build/` (root), `simulator/build*/`, `firmware/build/`, `firmware/sdkconfig`, `firmware/managed_components/`, `tools/icons/node_modules/`.
+Generated and ignored: `build/` (root), `simulator/build*/`, `.env`, `firmware/build/`, `firmware/build-debug/`, `firmware/sdkconfig`, `firmware/managed_components/`, `tools/icons/node_modules/`.
 
 ## Where a change goes
 

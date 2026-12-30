@@ -35,6 +35,8 @@ See [Architecture](Architecture.md#startup). In short: `app_main` mounts NVS, st
 
 `firmware/sdkconfig` is generated from the defaults and isn't committed. After changing `sdkconfig.defaults`, delete `firmware/sdkconfig` so the next build picks the change up.
 
+**Debug builds.** The firmware is compiled for speed. To compile it for debugging, copy `.env.example` to `.env` and set `SOLIS_DEBUG=1`; every `tools/dev/fw.sh` command then uses the debug build, in `firmware/build-debug/` with its own `sdkconfig` (delete that folder after changing `sdkconfig.defaults`). For one command: `SOLIS_DEBUG=1 tools/dev/fw.sh build`. Running `idf.py` directly doesn't read `.env`.
+
 **Partitions** (`firmware/partitions.csv`): NVS 24 KB at `0x9000`, PHY data, and an 8 MB app at `0x10000`. About 23 MB of flash is unused, for later: a filesystem, OTA slots, a larger NVS. Changing the table means reflashing everything.
 
 The app is about 760 KB, so 91% of its partition is free.
