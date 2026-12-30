@@ -13,6 +13,7 @@ set(SOLIS_UI_SRCS
     apps/face/face_model.c
     apps/counter/counter.c
     apps/about/about.c
+    apps/hello/hello.c
 )
 
 # Icon fonts: generated from Phosphor, holding only the SOLIS_ICON_* names used in
