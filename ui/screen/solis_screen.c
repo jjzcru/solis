@@ -56,12 +56,14 @@ static void delete_cover(void)
     }
 }
 
-/* A tap on the black: wake, and ignore the rest of that touch (until the
- * finger lifts), so the tap doesn't also press what's underneath. */
+/* A touch on the black: ignore the rest of it (until the finger lifts), so it
+ * never presses what's underneath; and wake, if tap to wake is on. */
 static void on_cover(lv_event_t *e)
 {
     lv_indev_wait_release(lv_event_get_indev(e));
-    solis_screen_set_on(true);
+    if (solis_settings_tap_to_wake()) {
+        solis_screen_set_on(true);
+    }
 }
 
 void solis_screen_set_on(bool want)

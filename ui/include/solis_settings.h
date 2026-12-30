@@ -9,6 +9,7 @@
  *   time zone    a POSIX TZ string       "settings"/"tz"
  *   screen off   seconds, 0 never        "settings"/"timeout"
  *   raise wakes  0 or 1                  "settings"/"raise"
+ *   tap wakes    0 or 1                  "settings"/"tap"
  *   volume       0..100 percent          "settings"/"volume"
  *   muted        0 or 1                  "settings"/"mute"
  *   Wi-Fi on     0 or 1                  "settings"/"wifi_on"
@@ -53,6 +54,11 @@ void solis_settings_set_screen_timeout(int seconds);
  * default, as on an iPhone or Apple Watch. */
 bool solis_settings_raise_to_wake(void);
 void solis_settings_set_raise_to_wake(bool on);
+
+/* Tap to wake: touching the dark screen turns it on. On by default. Off, a
+ * touch on the dark screen does nothing (and still never reaches the app). */
+bool solis_settings_tap_to_wake(void);
+void solis_settings_set_tap_to_wake(bool on);
 
 /* Sound. Like brightness, volume applies at once and saves when asked; muting
  * keeps the volume, to come back to. */

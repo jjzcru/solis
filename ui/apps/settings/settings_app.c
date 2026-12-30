@@ -799,6 +799,11 @@ static void on_raise_to_wake(lv_event_t *e)
     solis_settings_set_raise_to_wake(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
 
+static void on_tap_to_wake(lv_event_t *e)
+{
+    solis_settings_set_tap_to_wake(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+
 static void display_page(void)
 {
     header("Display", true);
@@ -819,8 +824,10 @@ static void display_page(void)
             timeout_name(solis_settings_screen_timeout(), after, sizeof after));
     switch_in(row(screen_card, SOLIS_ICON_HAND_WAVING, 0x30D158, "Raise to wake", NULL, false),
               solis_settings_raise_to_wake(), on_raise_to_wake);
-    note(column, "A press of the power button turns the screen off and on, like a phone's side button. A tap, "
-                 "or raising the watch to look at it, also turns it on.");
+    switch_in(row(screen_card, SOLIS_ICON_HAND_TAP, 0xFF9F0A, "Tap to wake", NULL, false), solis_settings_tap_to_wake(),
+              on_tap_to_wake);
+    note(column, "A press of the power button turns the screen off and on, like a phone's side button. Raising "
+                 "the watch to look at it, or a tap, also turns it on, if they're switched on above.");
 
     caption(column, "Appearance");
     lv_obj_t *appearance = card(column);

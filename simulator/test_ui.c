@@ -523,6 +523,31 @@ int main(void)
     solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
     CHECK(solis_screen_is_on());
 
+    /* Tap to wake: on by default, with a switch next to raise to wake... */
+    CHECK(solis_settings_tap_to_wake());
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("Display & brightness"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Tap to wake"));
+    solis_launcher_close_all();
+    settle();
+    /* ...and off (saved), a touch on the dark screen does nothing: it neither
+     * wakes it nor opens the app under it. */
+    solis_settings_set_tap_to_wake(false);
+    int32_t tap_saved = 1;
+    CHECK(solis_store_get_i32(SOLIS_SETTINGS_NS, "tap", &tap_saved) && tap_saved == 0);
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    CHECK(tap_text("Counter"));
+    settle();
+    CHECK(!solis_screen_is_on() && !sim_screen_on());
+    CHECK(solis_launcher_current() == NULL);
+    /* The buttons still wake it. */
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_CLICK);
+    CHECK(solis_screen_is_on());
+    CHECK(solis_launcher_current() == NULL);
+    solis_settings_set_tap_to_wake(true);
+
     /* Counter keeps its count in the store: it loads it when it opens... */
     CHECK(solis_store_set_i32("counter", "taps", 41));
     CHECK(tap_text("Counter"));
