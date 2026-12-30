@@ -371,6 +371,18 @@ int main(void)
     CHECK(solis_launcher_current() == &settings_app);
     CHECK(has_label(lv_screen_active(), "Time zone"));
     CHECK(!has_label(lv_screen_active(), "Screen brightness"));
+    /* Pages scroll wherever the drag starts, including on rows that are only
+     * text (My device's), not just on rows you can tap. */
+    CHECK(tap_text("My device"));
+    settle();
+    lv_obj_t *device_list = lv_obj_get_parent(find_label(lv_screen_active(), "System"));
+    CHECK(lv_obj_get_scroll_y(device_list) == 0);
+    drag((lv_point_t){center, 330}, 0, -150, 0);
+    settle();
+    CHECK(lv_obj_get_scroll_y(device_list) > 100);
+    swipe_back();
+    settle();
+
     /* Choosing a time zone applies it, saves it, and the list shows it. */
     CHECK(tap_text("Time zone"));
     settle();

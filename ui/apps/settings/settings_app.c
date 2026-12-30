@@ -102,6 +102,11 @@ static lv_obj_t *list(void)
     /* Room to scroll the last card above the curved bottom and the home gesture. */
     lv_obj_set_style_pad_bottom(column, 110, 0);
     lv_obj_add_flag(column, LV_OBJ_FLAG_SCROLLABLE);
+    /* LVGL starts a drag on the clickable object under the finger and scrolls
+     * the nearest scrollable parent. Cards, captions and info rows aren't
+     * clickable, so the column must be: otherwise a drag that starts on them
+     * lands on the screen, which doesn't scroll, and nothing moves. */
+    lv_obj_add_flag(column, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_scroll_dir(column, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(column, LV_SCROLLBAR_MODE_OFF);
     return column;
