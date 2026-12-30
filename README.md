@@ -38,7 +38,7 @@ tools/dev/sim.sh watch face     # hot reload: the window stays open and ui/ swap
 tools/dev/sim.sh test           # the tests
 ```
 
-In the window: the mouse is touch, the **arrow keys** tilt the watch, **Q**/**E** spin it, **space** knocks it, **B** is the BOOT button and **P** the power button (screen off and on). Click the window first so it gets the keys.
+In the window: the mouse is touch, the **arrow keys** tilt the watch, **Q**/**E** spin it, **space** knocks it, **B** is the BOOT button, **P** the power button (screen off and on), and holding **R** lowers your arm (let go to raise it: raise to wake). Click the window first so it gets the keys.
 
 ### 4. Flash the board
 

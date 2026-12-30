@@ -476,6 +476,53 @@ int main(void)
     solis_launcher_close_all();
     settle();
 
+    /* Raise to wake: on by default, with a switch under Display & brightness. */
+    CHECK(solis_settings_raise_to_wake());
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("Display & brightness"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Raise to wake"));
+    solis_launcher_close_all();
+    settle();
+    /* A watch lying flat (as the simulator's is) never wakes by itself... */
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    run_ms(60000);
+    CHECK(!solis_screen_is_on());
+    /* ...nor with the arm hanging, the screen sideways; raising it to look does. */
+    const solis_motion_t hanging = {.ay = -1.0f}, halfway = {.ay = -0.85f, .az = 0.5f},
+                         looking = {.ay = -0.3f, .az = 0.95f};
+    sim_motion_override(&hanging);
+    run_ms(1000);
+    CHECK(!solis_screen_is_on());
+    sim_motion_override(&looking);
+    run_ms(400);
+    CHECK(solis_screen_is_on() && sim_screen_on());
+    /* A slow drift up, over more than 1.5 s, isn't a raise. */
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    sim_motion_override(&hanging);
+    run_ms(500);
+    sim_motion_override(&halfway);
+    run_ms(2000);
+    sim_motion_override(&looking);
+    run_ms(1000);
+    CHECK(!solis_screen_is_on());
+    /* Turned off (and saved), raising does nothing. */
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    solis_settings_set_raise_to_wake(false);
+    int32_t raise_saved = 1;
+    CHECK(solis_store_get_i32(SOLIS_SETTINGS_NS, "raise", &raise_saved) && raise_saved == 0);
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    sim_motion_override(&hanging);
+    run_ms(500);
+    sim_motion_override(&looking);
+    run_ms(1000);
+    CHECK(!solis_screen_is_on());
+    solis_settings_set_raise_to_wake(true);
+    sim_motion_override(NULL);
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    CHECK(solis_screen_is_on());
+
     /* Counter keeps its count in the store: it loads it when it opens... */
     CHECK(solis_store_set_i32("counter", "taps", 41));
     CHECK(tap_text("Counter"));

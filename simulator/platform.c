@@ -509,6 +509,13 @@ bool solis_platform_motion(solis_motion_t *out)
     bool left = keys && keys[SDL_SCANCODE_LEFT], right = keys && keys[SDL_SCANCODE_RIGHT];
     bool up = keys && keys[SDL_SCANCODE_UP], down = keys && keys[SDL_SCANCODE_DOWN];
 
+    /* R: the arm hanging down, the screen facing sideways (bottom edge down).
+     * Letting go is raising the watch to look at it (raise to wake). */
+    if (keys && keys[SDL_SCANCODE_R]) {
+        *out = (solis_motion_t){.ay = -1.0f};
+        return true;
+    }
+
     float target_right = (right - left) * MAX_TILT_DEG;
     float target_down = (down - up) * MAX_TILT_DEG;
     float prev_right = tilt_right, prev_down = tilt_down;

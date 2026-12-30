@@ -8,6 +8,7 @@
  *   brightness   1..100 percent          "settings"/"brightness"
  *   time zone    a POSIX TZ string       "settings"/"tz"
  *   screen off   seconds, 0 never        "settings"/"timeout"
+ *   raise wakes  0 or 1                  "settings"/"raise"
  *   volume       0..100 percent          "settings"/"volume"
  *   muted        0 or 1                  "settings"/"mute"
  *   Wi-Fi on     0 or 1                  "settings"/"wifi_on"
@@ -47,6 +48,11 @@ extern const int solis_screen_timeouts[];
 extern const size_t solis_screen_timeout_count;
 int solis_settings_screen_timeout(void);
 void solis_settings_set_screen_timeout(int seconds);
+
+/* Raise to wake: lifting the watch to look at it turns the screen on. On by
+ * default, as on an iPhone or Apple Watch. */
+bool solis_settings_raise_to_wake(void);
+void solis_settings_set_raise_to_wake(bool on);
 
 /* Sound. Like brightness, volume applies at once and saves when asked; muting
  * keeps the volume, to come back to. */

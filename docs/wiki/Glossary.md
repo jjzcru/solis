@@ -32,6 +32,7 @@
 | **PSRAM** | The 8 MB external RAM; large allocations go there |
 | **QMI8658** | The 6-axis motion sensor (accelerometer and gyroscope) |
 | **Recents** | The screen of cards for running apps |
+| **Raise to wake** | Lifting the watch to look at it turns the screen on; detected from the accelerometer. See [Motion and Buttons](Motion-and-Buttons.md#raise-to-wake) |
 | **RSSI** | Received signal strength, in dBm: about −50 is strong, −80 weak |
 | **Screen axes** | x right, y down, z out of the screen: the frame motion readings use |
 | **Simulator** | The Mac build that runs `ui/` in an SDL window (`solis_sim`, `solis_sim_hot`) |

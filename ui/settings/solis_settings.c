@@ -29,6 +29,7 @@ const size_t solis_screen_timeout_count = sizeof solis_screen_timeouts / sizeof 
 
 static int brightness = SOLIS_SETTINGS_DEFAULT_BRIGHTNESS;
 static int screen_timeout = SOLIS_SETTINGS_DEFAULT_SCREEN_TIMEOUT;
+static bool raise_to_wake = true;
 static size_t time_zone;
 static bool wifi_on;
 static int volume = SOLIS_SETTINGS_DEFAULT_VOLUME;
@@ -93,6 +94,8 @@ void solis_settings_apply(void)
             }
         }
     }
+    int32_t saved_raise;
+    raise_to_wake = !solis_store_get_i32(SOLIS_SETTINGS_NS, "raise", &saved_raise) || saved_raise;
     int32_t saved_volume, saved_mute;
     volume = solis_store_get_i32(SOLIS_SETTINGS_NS, "volume", &saved_volume) ? clamp_percent((int)saved_volume)
                                                                             : SOLIS_SETTINGS_DEFAULT_VOLUME;
@@ -154,6 +157,20 @@ void solis_settings_set_screen_timeout(int seconds)
             return;
         }
     }
+}
+
+bool solis_settings_raise_to_wake(void)
+{
+    return raise_to_wake;
+}
+
+void solis_settings_set_raise_to_wake(bool on)
+{
+    raise_to_wake = on;
+    if (!solis_store_set_i32(SOLIS_SETTINGS_NS, "raise", on)) {
+        SOLIS_LOGE(TAG, "couldn't save raise to wake");
+    }
+    SOLIS_LOGI(TAG, "raise to wake %s", on ? "on" : "off");
 }
 
 int solis_settings_volume(void)

@@ -60,8 +60,20 @@ Like locking a phone (`ui/screen/solis_screen.c`, `solis_screen.h`):
 | | How |
 | --- | --- |
 | Off | A PWR click, or no touch or button press for the timeout in Settings → Display → **Turn off after** (15 s, 30 s, 1 min, 5 min, Never; 30 s by default) |
-| On | A PWR click, a BOOT press, or a tap. The waking press or tap only wakes: it doesn't reach the app underneath |
+| On | A PWR click, a BOOT press, a tap, or **raising the watch** to look at it (Settings → Display → **Raise to wake**, on by default). The waking press or tap only wakes: it doesn't reach the app underneath |
 
 While it's off, everything keeps running (apps, Wi-Fi, the clock) but nothing is drawn: a black cover goes on LVGL's system layer, is drawn once, and then invalidation is switched off (`lv_display_enable_invalidation`), so no change is even recorded. Waking turns it back on and redraws the whole screen. (Pausing LVGL's refresh timer instead doesn't hold: LVGL resumes it by itself on the next change.) On the board, `solis_platform_set_screen_on` also sets the panel's brightness to 0, which turns the AMOLED's light off. The waking tap is ignored until the finger lifts (`lv_indev_wait_release`).
+
+### Raise to wake
+
+While the screen is off (and the option is on), the screen module reads the accelerometer ten times a second. `az` is +1 g with the screen facing up. With the arm hanging, the screen faces sideways (`az` below 0.35); looking at the watch turns it up. So the screen wakes when:
+
+1. it faced sideways (`az` < 0.35), then
+2. within 1.5 s it faces up (`az` > 0.65, with `|ax|` and `|ay|` under 0.75), and
+3. stays facing up for 150 ms.
+
+A watch lying on a table faces up all along and never faced sideways, so it doesn't wake by itself. Only the size of x and y is used, not their sign (one sign is still to be checked on the watch). The thresholds are first guesses, to tune on a wrist.
+
+In the simulator, hold **R** for the arm hanging down; letting go is the raise.
 
 Not yet: putting the panel itself to sleep (the BSP keeps the panel handle private), and light sleep for the chip while the screen is off.

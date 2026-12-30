@@ -7,8 +7,9 @@
  *
  *   off   a PWR click, or no touch or button press for the screen timeout
  *         (solis_settings_screen_timeout)
- *   on    a PWR click, a BOOT press, or a tap. The waking press or tap only
- *         wakes: it doesn't reach the app underneath.
+ *   on    a PWR click, a BOOT press, a tap, or raising the watch to look at it
+ *         (solis_settings_raise_to_wake). The waking press or tap only wakes:
+ *         it doesn't reach the app underneath.
  *
  * Started and stopped by solis_ui_init / solis_ui_deinit.
  */
