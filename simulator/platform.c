@@ -5,6 +5,10 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/time.h>
 
 #include <SDL2/SDL.h>
 
@@ -12,6 +16,7 @@
 #include "sim_platform.h"
 #include "solis_chime.h"
 #include "solis_log.h"
+#include "solis_portal.h"
 #include "solis_platform.h"
 
 /* solis_log.h: the same format as the board's ESP-IDF logs, coloured the same
@@ -65,6 +70,171 @@ void solis_platform_set_time_zone(const char *posix_tz)
 {
     setenv("TZ", posix_tz, 1);
     tzset();
+}
+
+/* ---- the setup hotspot: the page on http://localhost:8080 ----
+ *
+ * There's no hotspot on a Mac, so the simulator serves the page on localhost.
+ * The server is non-blocking and runs from solis_platform_portal_take, which
+ * Settings calls every 250 ms: no thread, so the routes run on the UI's thread
+ * like everything else in the simulator. */
+
+#define PORTAL_PORT 8080
+
+static struct {
+    bool running;
+    int listener;
+    int clients;
+    bool submitted;
+    char ssid[SOLIS_WIFI_SSID_MAX + 1];
+    char password[SOLIS_WIFI_PASSWORD_MAX + 1];
+} portal = {.listener = -1};
+
+static unsigned sim_random(void)
+{
+    return arc4random();
+}
+
+bool solis_platform_portal_start(solis_portal_t *out)
+{
+    if (solis_platform_wifi_state(NULL, 0) == SOLIS_WIFI_OFF) {
+        return false;
+    }
+    snprintf(out->ssid, sizeof out->ssid, "Solis-SIM");
+    solis_portal_make_password(out->password, 10, sim_random);
+    snprintf(out->url, sizeof out->url, "http://localhost:%d", PORTAL_PORT);
+
+    portal = (typeof(portal)){.running = true, .listener = socket(AF_INET, SOCK_STREAM, 0)};
+    int yes = 1;
+    setsockopt(portal.listener, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
+    struct sockaddr_in address = {.sin_family = AF_INET, .sin_port = htons(PORTAL_PORT),
+                                  .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    if (portal.listener < 0 || bind(portal.listener, (struct sockaddr *)&address, sizeof address) != 0 ||
+        listen(portal.listener, 8) != 0) {
+        /* Port taken (another simulator, or the tests): carry on without it. */
+        SOLIS_LOGW("sim", "setup page: port %d is busy", PORTAL_PORT);
+        if (portal.listener >= 0) {
+            close(portal.listener);
+        }
+        portal.listener = -1;
+    } else {
+        fcntl(portal.listener, F_SETFL, O_NONBLOCK);
+        SOLIS_LOGI("sim", "setup page at %s", out->url);
+    }
+    return true;
+}
+
+void solis_platform_portal_stop(void)
+{
+    if (portal.listener >= 0) {
+        close(portal.listener);
+    }
+    memset(&portal, 0, sizeof portal);
+    portal.listener = -1;
+}
+
+int solis_platform_portal_clients(void)
+{
+    return portal.clients;
+}
+
+/* Runs a request through the shared routes and keeps what the page submitted. */
+static const solis_portal_reply_t *route(const char *method, const char *path, const char *request_body)
+{
+    static char buf[4096];
+    static solis_portal_reply_t reply;
+    solis_portal_handle(method, path, request_body, buf, sizeof buf, &reply);
+    if (portal.running) {
+        portal.clients = 1;
+        if (reply.submitted) {
+            portal.submitted = true;
+            snprintf(portal.ssid, sizeof portal.ssid, "%s", reply.ssid);
+            snprintf(portal.password, sizeof portal.password, "%s", reply.password);
+        }
+    }
+    memset(reply.password, 0, sizeof reply.password);
+    return &reply;
+}
+
+int sim_portal_request(const char *method, const char *path, const char *request_body, char *body, size_t size)
+{
+    const solis_portal_reply_t *reply = route(method, path, request_body);
+    if (body && size) {
+        snprintf(body, size, "%.*s", (int)reply->length, reply->body);
+    }
+    return reply->status;
+}
+
+/* One request on a freshly accepted connection; small and local, so a short
+ * blocking read is fine. */
+static void serve(int client)
+{
+    struct timeval timeout = {.tv_usec = 200000};
+    setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
+    int yes = 1;
+    setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof yes);
+    static char request[8192];
+    size_t n = 0;
+    char *body = NULL;
+    long content_length = 0;
+    while (n < sizeof request - 1) {
+        ssize_t got = recv(client, request + n, sizeof request - 1 - n, 0);
+        if (got <= 0) {
+            break;
+        }
+        n += (size_t)got;
+        request[n] = '\0';
+        char *end = strstr(request, "\r\n\r\n");
+        if (end) {
+            body = end + 4;
+            const char *cl = strcasestr(request, "\r\nContent-Length:");
+            content_length = cl ? strtol(cl + 17, NULL, 10) : 0;
+            if ((long)(n - (size_t)(body - request)) >= content_length) {
+                break;
+            }
+        }
+    }
+    request[n] = '\0';
+    char method[8] = "", path[256] = "";
+    if (!body || sscanf(request, "%7s %255s", method, path) != 2) {
+        close(client);
+        return;
+    }
+    body[content_length < (long)(n - (size_t)(body - request)) ? content_length : (long)(n - (size_t)(body - request))] = '\0';
+    const solis_portal_reply_t *reply = route(method, path, body);
+    char head[512];
+    int h = snprintf(head, sizeof head,
+                     "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nCache-Control: no-store\r\n"
+                     "Connection: close\r\n%s%s%s\r\n",
+                     reply->status, reply->reason, reply->type, reply->length, reply->location ? "Location: " : "",
+                     reply->location ? reply->location : "", reply->location ? "\r\n" : "");
+    send(client, head, (size_t)h, 0);
+    send(client, reply->body, reply->length, 0);
+    close(client);
+}
+
+bool solis_platform_portal_take(char *ssid, size_t ssid_size, char *password, size_t password_size)
+{
+    if (!portal.running) {
+        return false;
+    }
+    for (int i = 0; portal.listener >= 0 && i < 8; i++) {
+        int client = accept(portal.listener, NULL, NULL);
+        if (client < 0) {
+            break;
+        }
+        int flags = fcntl(client, F_GETFL);
+        fcntl(client, F_SETFL, flags & ~O_NONBLOCK);
+        serve(client);
+    }
+    if (!portal.submitted) {
+        return false;
+    }
+    snprintf(ssid, ssid_size, "%s", portal.ssid);
+    snprintf(password, password_size, "%s", portal.password);
+    memset(portal.password, 0, sizeof portal.password);
+    portal.submitted = false;
+    return true;
 }
 
 /* ---- sound: the Mac's speakers, when there's a window ---- */

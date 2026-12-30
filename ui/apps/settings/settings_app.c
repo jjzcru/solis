@@ -43,6 +43,7 @@ typedef enum {
     PAGE_DEVICE,
     PAGE_WIFI,
     PAGE_WIFI_JOIN,
+    PAGE_WIFI_PHONE, /* set up from a phone: the setup hotspot */
     PAGE_SOUND,
     PAGE_DISPLAY,
     PAGE_TIME_ZONE,
@@ -69,7 +70,7 @@ static void show(page_t which);
 
 static page_t parent_of(page_t which)
 {
-    return which == PAGE_WIFI_JOIN ? PAGE_WIFI : PAGE_HOME;
+    return which == PAGE_WIFI_JOIN || which == PAGE_WIFI_PHONE ? PAGE_WIFI : PAGE_HOME;
 }
 
 /* ---- building blocks ---- */
@@ -510,6 +511,82 @@ static void on_search(lv_event_t *e)
     show(PAGE_WIFI);
 }
 
+static void on_phone_setup(lv_event_t *e)
+{
+    (void)e;
+    solis_settings_portal_start(); /* the page says so if it can't */
+    show(PAGE_WIFI_PHONE);
+}
+
+static void on_portal_stop(lv_event_t *e)
+{
+    (void)e;
+    show(PAGE_WIFI); /* leaving the page closes the hotspot */
+}
+
+/* What the phone setup is doing, in a few words. */
+static void portal_progress(char *out, size_t size, uint32_t *color)
+{
+    const char *joining = solis_settings_portal_joining();
+    char ssid[SOLIS_WIFI_SSID_MAX + 1];
+    solis_wifi_state_t state = solis_platform_wifi_state(ssid, sizeof ssid);
+    *color = SUBTLE_COLOR;
+    if (joining[0] && strcmp(ssid, joining) == 0 && state == SOLIS_WIFI_CONNECTED) {
+        snprintf(out, size, "Joined %s", joining);
+        *color = 0x30D158;
+    } else if (joining[0] && strcmp(ssid, joining) == 0 && state == SOLIS_WIFI_FAILED) {
+        snprintf(out, size, "Couldn't join %s", joining);
+        *color = DANGER_COLOR;
+    } else if (joining[0]) {
+        snprintf(out, size, "Joining %s...", joining);
+    } else if (solis_platform_portal_clients() > 0) {
+        snprintf(out, size, "Phone connected");
+        *color = TEXT_COLOR;
+    } else {
+        snprintf(out, size, "Waiting for your phone");
+    }
+}
+
+static void phone_page(void)
+{
+    header("Phone setup", true);
+    lv_obj_t *column = list();
+    const solis_portal_t *portal = solis_settings_portal();
+    if (!portal) {
+        note(column, "Couldn't start the setup network. Try again, or turn Wi-Fi off and on.");
+        return;
+    }
+
+    /* A QR code phones' cameras read as "join this network". */
+    char qr[96];
+    int length = snprintf(qr, sizeof qr, "WIFI:T:WPA;S:%s;P:%s;;", portal->ssid, portal->password);
+    lv_obj_t *code = lv_qrcode_create(column);
+    lv_qrcode_set_size(code, 150);
+    lv_qrcode_set_dark_color(code, lv_color_black());
+    lv_qrcode_set_light_color(code, lv_color_white());
+    lv_obj_set_style_border_color(code, lv_color_white(), 0);
+    lv_obj_set_style_border_width(code, 8, 0); /* the quiet zone scanners need */
+    lv_obj_set_style_radius(code, 8, 0);
+    lv_qrcode_update(code, qr, (uint32_t)length);
+
+    note(column, "Scan with your phone's camera to join the watch's network; the setup page opens by itself. "
+                 "Or join it by hand:");
+    lv_obj_t *details = card(column);
+    row(details, NULL, 0, "Network", portal->ssid, false);
+    row(details, NULL, 0, "Password", portal->password, false);
+    /* "http://" is noise on a small screen. */
+    const char *url = strncmp(portal->url, "http://", 7) == 0 ? portal->url + 7 : portal->url;
+    row(details, NULL, 0, "Then open", url, false);
+
+    char progress[64];
+    uint32_t color;
+    portal_progress(progress, sizeof progress, &color);
+    lv_obj_t *status = card(column);
+    lv_obj_t *r = row(status, NULL, 0, progress, NULL, false);
+    lv_obj_set_style_text_color(lv_obj_get_child(r, 0), lv_color_hex(color), 0);
+    action_row(status, "Stop", DANGER_COLOR, on_portal_stop);
+}
+
 static void wifi_page(void)
 {
     header("Wi-Fi", true);
@@ -528,6 +605,8 @@ static void wifi_page(void)
         note(column, "This device has no Wi-Fi.");
         return;
     }
+    tap_row(row(card(column), SOLIS_ICON_DEVICE_MOBILE, 0x5E5CE6, "Set up from phone", NULL, true), on_phone_setup,
+            NULL);
     if (!on) {
         note(column, "Turn Wi-Fi on to join a network and set the clock from the internet.");
         return;
@@ -759,6 +838,12 @@ static void describe(page_t which, char *out, size_t size)
     char ssid[SOLIS_WIFI_SSID_MAX + 1] = "", saved[SOLIS_WIFI_SSID_MAX + 1] = "";
     if (which == PAGE_HOME) {
         snprintf(out, size, "%s", wifi_summary(ssid, sizeof ssid));
+    } else if (which == PAGE_WIFI_PHONE) {
+        uint32_t color;
+        portal_progress(out, size, &color);
+        if (!solis_settings_portal()) {
+            snprintf(out, size, "stopped");
+        }
     } else if (which == PAGE_WIFI) {
         solis_wifi_state_t state = solis_platform_wifi_state(ssid, sizeof ssid);
         solis_settings_wifi_saved(saved, sizeof saved);
@@ -779,6 +864,10 @@ static void refresh(lv_timer_t *timer)
     (void)timer;
     if (current == PAGE_WIFI_JOIN) {
         join_progress();
+        return;
+    }
+    if (current == PAGE_WIFI_PHONE && !solis_settings_portal() && strcmp(shown, "stopped") != 0) {
+        show(PAGE_WIFI); /* closed by itself: joined, or timed out */
         return;
     }
     char now[sizeof shown];
@@ -807,6 +896,9 @@ static void show(page_t which)
 {
     /* Redrawing the same page keeps its place in the list. */
     int32_t scroll = page && column_now && which == current ? lv_obj_get_scroll_y(column_now) : 0;
+    if (page && current == PAGE_WIFI_PHONE && which != PAGE_WIFI_PHONE) {
+        solis_settings_portal_stop(); /* the hotspot lives only while its page is shown */
+    }
     if (page) {
         lv_obj_delete_async(page); /* we may be inside one of its events */
         lv_obj_add_flag(page, LV_OBJ_FLAG_HIDDEN);
@@ -829,6 +921,9 @@ static void show(page_t which)
         break;
     case PAGE_WIFI_JOIN:
         join_page();
+        break;
+    case PAGE_WIFI_PHONE:
+        phone_page();
         break;
     case PAGE_SOUND:
         sound_page();
@@ -859,6 +954,7 @@ static void create(lv_obj_t *app_screen)
 static void destroy(void)
 {
     stop_refresh();
+    solis_settings_portal_stop();
     screen = page = column_now = brightness_value = volume_value = NULL; /* deleted with the screen */
     join.password = join.status = NULL;
 }
@@ -866,13 +962,15 @@ static void destroy(void)
 static void on_pause(void)
 {
     stop_refresh();
+    solis_settings_portal_stop(); /* not left running behind another app */
 }
 
 /* Coming back: values may have changed (another app, a reboot), so redraw.
- * The password page starts over rather than keep a half-typed password. */
+ * The password and phone setup pages start over: no half-typed password, and
+ * no hotspot left running while away. */
 static void on_resume(void)
 {
-    show(current == PAGE_WIFI_JOIN ? PAGE_WIFI : current);
+    show(current == PAGE_WIFI_JOIN || current == PAGE_WIFI_PHONE ? PAGE_WIFI : current);
     start_refresh();
 }
 

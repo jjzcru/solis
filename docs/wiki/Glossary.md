@@ -2,11 +2,13 @@
 
 | Term | Meaning |
 | --- | --- |
+| **Access point (AP), hotspot** | Wi-Fi as a network others join. The setup hotspot runs as AP+STA: its own network and a normal connection at once |
 | **App** | One `solis_app_t`: id, name, icon, colour and lifecycle hooks. See [Apps](Apps.md) |
 | **AXP2101** | The board's power chip: charging, battery level, the PWR button. No driver yet |
 | **Background** | An app that's running but not on screen: its screen and state are kept, `pause` was called |
 | **BOOT** | The side button on GPIO0; also the pin that selects download mode at power-on |
 | **BSP** | Board support package: Waveshare's `esp32_s3_touch_amoled_1_75c` component, which knows the board's pins and chips |
+| **Captive portal** | A network that sends every web request to one page, which phones then show by themselves. The setup hotspot is one |
 | **clangd** | The C language server Zed (and VS Code's clangd extension) use for code intelligence |
 | **CO5300** | The display's driver chip, on QSPI |
 | **CodeLLDB** | The debug adapter Zed uses for native programs |
@@ -30,10 +32,13 @@
 | **PSRAM** | The 8 MB external RAM; large allocations go there |
 | **QMI8658** | The 6-axis motion sensor (accelerometer and gyroscope) |
 | **Recents** | The screen of cards for running apps |
+| **RSSI** | Received signal strength, in dBm: about −50 is strong, −80 weak |
 | **Screen axes** | x right, y down, z out of the screen: the frame motion readings use |
 | **Simulator** | The Mac build that runs `ui/` in an SDL window (`solis_sim`, `solis_sim_hot`) |
 | **Snapshot** | An app's screen rendered to an image for its recents card (434 KB each) |
+| **SNTP** | Simple Network Time Protocol: how the watch sets its clock once it's online |
 | **Spring** | `solis_spring_t`: a value that chases a target with physical-looking motion. See [Springs and the Face App](Springs-and-Face.md) |
+| **Station (STA)** | Wi-Fi as a client: the watch joining your network. See [Wi-Fi and Sound](Wi-Fi-and-Sound.md) |
 | **Store** | `solis_store.h`, the key-value store apps share. See [Storage](Storage.md) |
 | **Task scripts** | `tools/dev/sim.sh` and `fw.sh`, which every editor's tasks call. See [Tasks and Editors](Tasks-and-Editors.md) |
 | **watchexec** | The file watcher behind hot reload |

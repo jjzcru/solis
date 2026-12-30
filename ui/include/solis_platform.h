@@ -99,3 +99,23 @@ bool solis_platform_sound_available(void);
 /* 0..100; 0 is silent (muted). */
 void solis_platform_set_volume(int percent);
 void solis_platform_play(solis_sound_t sound);
+
+/* The setup hotspot: Wi-Fi setup from a phone's browser, for passwords too
+ * long to type on the watch. The watch opens its own network (alongside its
+ * normal connection) with a random password, and serves the page in
+ * ui/portal/ there; phones open it by themselves (a captive portal). Starting
+ * needs Wi-Fi on. The UI shows `ssid` and `password` (and a QR code of them),
+ * and takes networks submitted from the page with solis_platform_portal_take.
+ * Simulator: no hotspot; the page is at http://localhost:8080. */
+typedef struct {
+    char ssid[SOLIS_WIFI_SSID_MAX + 1];
+    char password[16];
+    char url[32]; /* where the page is */
+} solis_portal_t;
+
+bool solis_platform_portal_start(solis_portal_t *out);
+void solis_platform_portal_stop(void);
+/* Devices joined to the hotspot (simulator: 1 once the page has been used). */
+int solis_platform_portal_clients(void);
+/* A network submitted from the page, once: true and filled in, or false. */
+bool solis_platform_portal_take(char *ssid, size_t ssid_size, char *password, size_t password_size);

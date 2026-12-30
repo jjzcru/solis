@@ -1,0 +1,85 @@
+# Wi-Fi and Sound
+
+Both live in the Settings app (Settings → Wi-Fi, Settings → Sound), after ESP-Brookesia's. Their values are system settings (see [Storage](Storage.md#system-settings)); the hardware sits behind the platform seam (see [Architecture](Architecture.md)).
+
+## Wi-Fi
+
+The watch joins one network at a time, as a station, and keeps **one saved network**.
+
+| On the watch | What happens |
+| --- | --- |
+| Wi-Fi switch | On starts a scan and rejoins the saved network; the setting is saved, so it comes back on after a reboot |
+| A secured network | Opens the password page: an on-screen keyboard. Wrong or too-short passwords say so |
+| An open network | Joins straight away |
+| Disconnect | Leaves the network; keeps it saved |
+| Forget this network | Erases it, and disconnects if it's in use |
+| Set up from phone | The setup hotspot, below |
+
+A network is **saved only after joining it succeeds**, as in ESP-Brookesia, so a mistyped password never replaces a working one. Once joined, **SNTP** sets the clock from `pool.ntp.org`, and the time zone from Settings turns it into local time. The status bar shows signal bars (three above −60 dBm, two above −70, else one).
+
+How it fits together:
+
+- `firmware/main/wifi.c` runs ESP-IDF's Wi-Fi. Its events (scan done, connected, got an address, disconnected) arrive on ESP-IDF's event task; the handlers only update a little state under a lock. The UI **polls** that state (`solis_platform_wifi_state`, `_networks`, `_scanning`), so no Wi-Fi callback ever runs on the UI's task.
+- A join retries three times, then reports `SOLIS_WIFI_FAILED`. A lost connection is rejoined by itself.
+- A scan asked for during a join waits for the join to end (the radio can't do both).
+- ESP-IDF's own credential storage is off (`WIFI_STORAGE_RAM`); `solis_settings.c` keeps the network in the store, as plain text in NVS, as ESP-IDF itself does unless NVS encryption is on.
+
+### Set up from phone
+
+Wi-Fi passwords are often too long to type on a 1.75" keyboard. **Set up from phone** opens a *setup hotspot*: the watch's own Wi-Fi network, alongside its normal connection, where a phone's browser shows a page to choose the network.
+
+1. The watch shows a QR code, the hotspot's name (`Solis-` and the last two bytes of its MAC address, e.g. `Solis-416D`) and a password, new each time.
+2. The phone's camera reads the QR code and joins. The setup page opens by itself; if not, open `http://192.168.4.1`.
+3. Choose the network and type the password on the phone. The page and the watch show the result.
+4. The network goes through the same join as the keyboard, so it's saved only if joining works. After a wrong password the hotspot stays open for another try.
+
+The hotspot closes **5 seconds after a successful join** (so the page can show it), when you leave its page or the app, after **5 minutes** without a submission, or when Wi-Fi is turned off.
+
+Why the page opens by itself: it's a *captive portal*, made of three parts.
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| DHCP option 114 | `portal.c` (`ESP_NETIF_CAPTIVEPORTAL_URI`) | Tells joining phones the page's address (RFC 8910) |
+| A DNS server that answers every name with the watch | `dns_server.c`, from ESP-IDF's captive portal example | A phone's connectivity check (`captive.apple.com`, `connectivitycheck.gstatic.com`) reaches the watch |
+| A redirect for unknown paths | `ui/portal/solis_portal.c` | That check gets `303 See Other` to `/`, with a body (iOS needs one), so the phone shows the page |
+
+The page and its routes are in `ui/portal/solis_portal.c`, shared by the board and the simulator:
+
+| Route | Does |
+| --- | --- |
+| `GET /` | The page |
+| `GET /networks` | `{"scanning":false,"networks":[{"ssid":"…","rssi":-50,"secure":true}]}` |
+| `POST /scan` | Starts a scan |
+| `POST /join` | `ssid=…&password=…`, form-encoded. `400` with a reason for a missing network or a password that isn't 8 to 63 characters |
+| `GET /status` | `{"state":"connecting","ssid":"…"}`; states are `off`, `idle`, `connecting`, `connected`, `failed` |
+
+Safety: the hotspot's WPA2 password is random and shown only on the watch, so only someone holding it can join. Network names come from anyone nearby, so the page inserts them with `textContent`, never as HTML, and the JSON escapes them. The page is plain HTTP, inside that WPA2 network.
+
+The page is built into the platforms (firmware's `main` component, the simulator's executables), not into the UI library: the servers use it, and the hot-reloaded UI library can't provide code to the simulator that loads it.
+
+### In the simulator
+
+Four pretend networks, so the whole flow works on the Mac:
+
+| Network | Signal | Password |
+| --- | --- | --- |
+| Solis Home | strong | `solis1234` |
+| Cafe Libre | good | none (open) |
+| Neighbour 5G | weak | refuses every password |
+| Office Guest | weak | refuses every password |
+
+A scan takes 1.2 s and a join 1 s, on LVGL's clock. Set up from phone serves the same page on **http://localhost:8080** (open it in a browser); tests call `sim_portal_request()` instead of a socket. If the port is taken (another simulator running), the page isn't served but everything else works.
+
+## Sound
+
+The Sound page has **volume** (applies while dragging; on release it saves and plays the chime at the new level), **mute** (keeps the volume to come back to), and **Play test sound**.
+
+- `firmware/main/sound.c`: the ES8311 codec and amplifier through the BSP (`bsp_audio_codec_speaker_init`, then `esp_codec_dev`). Sounds play on their own task, so the UI never waits. The codec is opened for each sound and closed after, so the amplifier is off (silent, and not drawing power) in between.
+- `ui/include/solis_chime.h`: the chime's samples (two rising notes, A5 and E6, struck and fading), shared by the board and the simulator so both sound the same.
+- Simulator: the Mac's speakers through SDL when there's a window; tests count the sounds instead (`sim_sounds_played()`, `sim_volume()`).
+
+The microphones (ES7210) aren't used yet.
+
+## Troubleshooting
+
+See [Troubleshooting](Troubleshooting.md) for the phone setup page not opening by itself, and the page pausing while the watch joins.

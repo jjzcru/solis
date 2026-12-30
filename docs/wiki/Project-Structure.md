@@ -18,6 +18,7 @@ solis/
 │   │   └── solis_chime.h       the chime's samples, shared by board and simulator
 │   ├── solis_ui.c              entry points: applies settings, starts the launcher
 │   ├── settings/solis_settings.c
+│   ├── portal/solis_portal.c   the phone setup page and its routes; built by the platforms, not into the UI library
 │   ├── launcher/
 │   │   ├── launcher.c          running apps, which view is showing, transitions, buttons
 │   │   ├── launcher_home.c     status bar and pages of app icons
@@ -47,6 +48,8 @@ solis/
 │   ├── main/power.c, power.h   the AXP2101: battery level and charging (read-only)
 │   ├── main/wifi.c, wifi.h     Wi-Fi as a station, and SNTP
 │   ├── main/sound.c, sound.h   the speaker
+│   ├── main/portal.c, portal.h the setup hotspot and web server
+│   ├── main/dns_server.c, .h   from ESP-IDF's captive portal example: every name leads to the watch
 │   ├── main/idf_component.yml  the Waveshare BSP, qmi8658 driver, button component
 │   ├── sdkconfig.defaults      chip, flash, PSRAM, LVGL options
 │   ├── partitions.csv

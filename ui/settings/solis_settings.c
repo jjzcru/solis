@@ -48,6 +48,16 @@ static lv_timer_t *pending_timer;
 
 static void rejoin_saved(void);
 
+/* The setup hotspot. */
+static struct {
+    bool running;
+    solis_portal_t info;
+    uint32_t active_at; /* started, or last submission */
+    uint32_t joined_at; /* when the submitted network connected; 0 not yet */
+    char joining[SOLIS_WIFI_SSID_MAX + 1];
+} portal;
+static lv_timer_t *portal_timer;
+
 static int clamp_brightness(int percent)
 {
     return percent < 1 ? 1 : percent > 100 ? 100 : percent;
@@ -84,12 +94,19 @@ void solis_settings_apply(void)
     }
 }
 
-void solis_settings_stop(void)
+/* Stops waiting for a join's outcome. */
+static void stop_watching_join(void)
 {
     if (pending_timer) {
         lv_timer_delete(pending_timer);
         pending_timer = NULL;
     }
+}
+
+void solis_settings_stop(void)
+{
+    solis_settings_portal_stop();
+    stop_watching_join();
 }
 
 int solis_settings_brightness(void)
@@ -181,7 +198,7 @@ void solis_settings_set_wifi_enabled(bool on)
     wifi_on = on;
     solis_store_set_i32(SOLIS_SETTINGS_NS, "wifi_on", on);
     if (!on) {
-        solis_settings_stop();
+        solis_settings_stop(); /* any join, and the hotspot */
     }
     solis_platform_wifi_enable(on);
     SOLIS_LOGI(TAG, "Wi-Fi %s", on ? "on" : "off");
@@ -209,7 +226,7 @@ static void watch_join(lv_timer_t *timer)
         SOLIS_LOGW(TAG, "couldn't join %s", pending.ssid);
     }
     memset(&pending, 0, sizeof pending); /* don't keep the password around */
-    solis_settings_stop();
+    stop_watching_join();
 }
 
 void solis_settings_wifi_join(const char *ssid, const char *password)
@@ -243,8 +260,90 @@ void solis_settings_wifi_forget(void)
     solis_store_erase(SOLIS_SETTINGS_NS, "wifi_pass");
     solis_wifi_state_t state = solis_platform_wifi_state(current, sizeof current);
     if (state != SOLIS_WIFI_OFF && strcmp(current, saved) == 0) {
-        solis_settings_stop();
+        stop_watching_join();
         solis_platform_wifi_disconnect();
     }
     SOLIS_LOGI(TAG, "forgot %s", saved);
+}
+
+/* ---- the setup hotspot ---- */
+
+static void portal_tick(lv_timer_t *timer)
+{
+    (void)timer;
+    char ssid[SOLIS_WIFI_SSID_MAX + 1], password[SOLIS_WIFI_PASSWORD_MAX + 1];
+    if (solis_platform_portal_take(ssid, sizeof ssid, password, sizeof password)) {
+        snprintf(portal.joining, sizeof portal.joining, "%s", ssid);
+        portal.active_at = lv_tick_get();
+        portal.joined_at = 0;
+        SOLIS_LOGI(TAG, "network from the phone: %s", ssid);
+        solis_settings_wifi_join(ssid, password);
+        memset(password, 0, sizeof password);
+    }
+    if (portal.joining[0] && !portal.joined_at) {
+        char now[SOLIS_WIFI_SSID_MAX + 1];
+        if (solis_platform_wifi_state(now, sizeof now) == SOLIS_WIFI_CONNECTED && strcmp(now, portal.joining) == 0) {
+            portal.joined_at = lv_tick_get();
+            if (!portal.joined_at) {
+                portal.joined_at = 1; /* 0 means "not yet" */
+            }
+        }
+    }
+    if (portal.joined_at && lv_tick_elaps(portal.joined_at) >= SOLIS_PORTAL_LINGER_MS) {
+        SOLIS_LOGI(TAG, "joined %s from the phone; closing the hotspot", portal.joining);
+        solis_settings_portal_stop();
+    } else if (!portal.joined_at && lv_tick_elaps(portal.active_at) >= SOLIS_PORTAL_IDLE_MS) {
+        SOLIS_LOGI(TAG, "nothing from the phone for %d minutes; closing the hotspot", SOLIS_PORTAL_IDLE_MS / 60000);
+        solis_settings_portal_stop();
+    }
+}
+
+bool solis_settings_portal_start(void)
+{
+    if (portal.running) {
+        return true;
+    }
+    if (!solis_platform_wifi_available()) {
+        return false;
+    }
+    if (!wifi_on) {
+        solis_settings_set_wifi_enabled(true);
+    }
+    if (!solis_platform_portal_start(&portal.info)) {
+        SOLIS_LOGE(TAG, "couldn't start the setup hotspot");
+        return false;
+    }
+    portal.running = true;
+    portal.active_at = lv_tick_get();
+    portal.joined_at = 0;
+    portal.joining[0] = '\0';
+    portal_timer = lv_timer_create(portal_tick, 250, NULL);
+    solis_platform_wifi_scan(); /* the page's first list */
+    SOLIS_LOGI(TAG, "setup hotspot %s, page %s", portal.info.ssid, portal.info.url);
+    return true;
+}
+
+void solis_settings_portal_stop(void)
+{
+    if (!portal.running) {
+        return;
+    }
+    solis_platform_portal_stop();
+    if (portal_timer) {
+        lv_timer_delete(portal_timer);
+        portal_timer = NULL;
+    }
+    portal.running = false;
+    memset(portal.info.password, 0, sizeof portal.info.password);
+    SOLIS_LOGI(TAG, "setup hotspot closed");
+}
+
+const solis_portal_t *solis_settings_portal(void)
+{
+    return portal.running ? &portal.info : NULL;
+}
+
+const char *solis_settings_portal_joining(void)
+{
+    return portal.joining;
 }

@@ -16,6 +16,7 @@
 #include "esp_netif_sntp.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
+#include "portal.h"
 #include "solis_platform.h"
 
 #define MAX_RETRIES 3
@@ -194,6 +195,7 @@ void solis_platform_wifi_enable(bool on)
         set_state(SOLIS_WIFI_IDLE);
         esp_wifi_start();
     } else {
+        solis_platform_portal_stop(); /* the hotspot goes with it */
         connect_wanted = scan_wanted = false;
         set_state(SOLIS_WIFI_OFF);
         esp_wifi_stop();

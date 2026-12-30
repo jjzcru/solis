@@ -15,5 +15,6 @@
 #define LV_USE_SDL 1
 #define LV_SDL_INCLUDE_PATH <SDL2/SDL.h>
 #define LV_USE_SNAPSHOT 1
+#define LV_USE_QRCODE 1
 
 #endif

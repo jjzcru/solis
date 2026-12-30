@@ -62,5 +62,21 @@ void solis_settings_wifi_join(const char *ssid, const char *password);
 /* Erases the saved network, and disconnects if it's the one in use. */
 void solis_settings_wifi_forget(void);
 
+/* Wi-Fi setup from a phone (the setup hotspot; see solis_platform_portal_*).
+ * Starting turns Wi-Fi on. A network submitted from the phone goes through
+ * solis_settings_wifi_join, so it's saved only if joining it works. The
+ * hotspot closes SOLIS_PORTAL_LINGER_MS after a successful join (the phone's
+ * page shows the result meanwhile), after SOLIS_PORTAL_IDLE_MS without a
+ * submission, or with solis_settings_portal_stop. */
+#define SOLIS_PORTAL_LINGER_MS 5000
+#define SOLIS_PORTAL_IDLE_MS (5 * 60 * 1000)
+
+bool solis_settings_portal_start(void);
+void solis_settings_portal_stop(void);
+/* The running hotspot, or NULL. */
+const solis_portal_t *solis_settings_portal(void);
+/* The last network submitted from the phone ("" if none yet). */
+const char *solis_settings_portal_joining(void);
+
 /* Stops what solis_settings_apply started, for solis_ui_deinit. */
 void solis_settings_stop(void);

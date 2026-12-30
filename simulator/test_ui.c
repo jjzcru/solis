@@ -520,6 +520,99 @@ int main(void)
     solis_launcher_close_all();
     settle();
 
+    /* Phone setup: form decoding, as the page sends it. */
+    char field[SOLIS_WIFI_PASSWORD_MAX + 1];
+    CHECK(solis_portal_form_value("a=1&ssid=My+Home%21&password=", "ssid", field, sizeof field) &&
+          strcmp(field, "My Home!") == 0);
+    CHECK(solis_portal_form_value("a=1&ssid=x&password=", "password", field, sizeof field) && field[0] == '\0');
+    CHECK(!solis_portal_form_value("a=1&ssid=x", "password", field, sizeof field));
+    CHECK(!solis_portal_form_value("ssid=toolongforthisbuffer", "ssid", field, 8));
+    CHECK(solis_portal_form_value("ssid=50%", "ssid", field, sizeof field) && strcmp(field, "50%") == 0);
+
+    /* The hotspot starts from Wi-Fi, and the watch shows how to join it. */
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("Wi-Fi"));
+    settle();
+    CHECK(tap_text("Set up from phone"));
+    settle();
+    const solis_portal_t *hotspot = solis_settings_portal();
+    CHECK(hotspot && strlen(hotspot->password) == 10);
+    CHECK(has_label(lv_screen_active(), hotspot->ssid));
+    CHECK(has_label(lv_screen_active(), hotspot->password));
+    CHECK(find_class(lv_screen_active(), &lv_qrcode_class));
+    CHECK(has_label(lv_screen_active(), "Waiting for your phone"));
+    /* The page, and the redirect that makes phones open it. */
+    static char reply[4096];
+    CHECK(sim_portal_request("GET", "/", NULL, reply, sizeof reply) == 200 &&
+          strstr(reply, "<title>Solis Wi-Fi setup</title>"));
+    CHECK(sim_portal_request("GET", "/generate_204", NULL, NULL, 0) == 303);
+    CHECK(sim_portal_request("GET", "/hotspot-detect.html", NULL, NULL, 0) == 303);
+    run_ms(1500); /* the scan started with the hotspot */
+    CHECK(sim_portal_request("GET", "/networks", NULL, reply, sizeof reply) == 200 &&
+          strstr(reply, "{\"ssid\":\"Solis Home\",\"rssi\":-48,\"secure\":true}"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Phone connected"));
+    /* Bad input is refused, and nothing is tried. */
+    CHECK(sim_portal_request("POST", "/join", "ssid=Solis+Home&password=short", reply, sizeof reply) == 400 &&
+          strstr(reply, "8 to 63"));
+    CHECK(sim_portal_request("POST", "/join", "password=solis1234", NULL, 0) == 400);
+    /* A wrong password: the join fails, nothing is saved, and the hotspot stays for another try. */
+    solis_settings_wifi_forget();
+    CHECK(sim_portal_request("POST", "/join", "ssid=Solis+Home&password=wrongpassword", NULL, 0) == 200);
+    run_ms(1500);
+    CHECK(sim_portal_request("GET", "/status", NULL, reply, sizeof reply) == 200 &&
+          strcmp(reply, "{\"state\":\"failed\",\"ssid\":\"Solis Home\"}") == 0);
+    CHECK(has_label(lv_screen_active(), "Couldn't join Solis Home"));
+    CHECK(!saved_network(ssid, sizeof ssid));
+    CHECK(solis_settings_portal());
+    /* The right one (form-encoded, as browsers send it) joins and is saved... */
+    CHECK(sim_portal_request("POST", "/join", "ssid=Solis+Home&password=solis%31234", NULL, 0) == 200);
+    run_ms(1500);
+    CHECK(sim_portal_request("GET", "/status", NULL, reply, sizeof reply) == 200 &&
+          strcmp(reply, "{\"state\":\"connected\",\"ssid\":\"Solis Home\"}") == 0);
+    CHECK(saved_network(ssid, sizeof ssid) && strcmp(ssid, "Solis Home") == 0);
+    CHECK(solis_store_get_str(SOLIS_SETTINGS_NS, "wifi_pass", password, sizeof password) &&
+          strcmp(password, "solis1234") == 0);
+    CHECK(has_label(lv_screen_active(), "Joined Solis Home"));
+    /* ...and the hotspot stays a few seconds, for the page to show it, then closes. */
+    CHECK(solis_settings_portal());
+    run_ms(SOLIS_PORTAL_LINGER_MS);
+    CHECK(!solis_settings_portal());
+    CHECK(has_label(lv_screen_active(), "Current network")); /* back on the Wi-Fi page */
+    /* The hotspot lives only while its page is shown: back closes it... */
+    CHECK(tap_text("Set up from phone"));
+    settle();
+    CHECK(solis_settings_portal());
+    swipe_back();
+    settle();
+    CHECK(!solis_settings_portal());
+    /* ...so does the app going to the background... */
+    CHECK(tap_text("Set up from phone"));
+    settle();
+    solis_launcher_home();
+    settle();
+    CHECK(!solis_settings_portal());
+    /* ...and five minutes without a submission. */
+    solis_launcher_open(&settings_app); /* comes back on Wi-Fi, not on the setup page */
+    settle();
+    CHECK(!solis_settings_portal());
+    CHECK(tap_text("Set up from phone"));
+    settle();
+    run_ms(SOLIS_PORTAL_IDLE_MS - 1000);
+    CHECK(solis_settings_portal());
+    run_ms(1500);
+    CHECK(!solis_settings_portal());
+    /* Turning Wi-Fi off closes it too. */
+    CHECK(tap_text("Set up from phone"));
+    settle();
+    solis_settings_set_wifi_enabled(false);
+    CHECK(!solis_settings_portal());
+    solis_settings_set_wifi_enabled(true); /* and rejoins Solis Home, for the restart below */
+    run_ms(1500);
+    solis_launcher_close_all();
+    settle();
+
     /* Sound: the default volume, applied at startup. */
     CHECK(sim_volume() == SOLIS_SETTINGS_DEFAULT_VOLUME);
     solis_launcher_open(&settings_app);

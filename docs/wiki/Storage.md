@@ -57,7 +57,7 @@ NVS, ESP-IDF's key-value store, in the `nvs` partition (24 KB, room for several 
 
 `solis_settings_apply()` loads and applies them at startup, from `solis_ui_init()`, before anything is drawn. `solis_settings_set_brightness(percent, save)` applies at once and saves only when asked: the Display page's slider applies while dragging and saves on release. `solis_settings_set_time_zone(index)` picks from `solis_time_zones[]` (ESP-Brookesia's list plus US Central and UTC−5) and saves. Volume works like brightness; muting keeps the volume to come back to.
 
-Wi-Fi keeps one saved network. Like ESP-Brookesia, a network is saved only after joining it succeeds, so a mistyped password never replaces a working one. At startup, if Wi-Fi was on, it turns on and rejoins the saved network. The password is stored as plain text in NVS, as ESP-IDF itself does unless NVS encryption is turned on.
+Wi-Fi keeps one saved network, whether it was typed on the watch or sent from a phone through the setup hotspot (Settings → Wi-Fi → Set up from phone). Like ESP-Brookesia, a network is saved only after joining it succeeds, so a mistyped password never replaces a working one. At startup, if Wi-Fi was on, it turns on and rejoins the saved network. The password is stored as plain text in NVS, as ESP-IDF itself does unless NVS encryption is turned on.
 
 ## Larger data
 

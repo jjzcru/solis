@@ -39,14 +39,19 @@ set_source_files_properties(platform.c PROPERTIES COMPILE_DEFINITIONS "SOLIS_SIM
 # Saved values (solis_store.h) live in this file, shared by both simulators.
 set(SOLIS_SIM_STORE "${CMAKE_BINARY_DIR}/solis-store.txt")
 
-add_executable(solis_sim main.c platform.c store.c)
+# The setup page (ui/portal) is served by the platform, not drawn by the UI, so
+# it's built into each simulator, outside the hot-reloaded UI library.
+set(SOLIS_PORTAL_DIR "${CMAKE_CURRENT_LIST_DIR}/../ui/portal")
+include_directories("${SOLIS_PORTAL_DIR}")
+
+add_executable(solis_sim main.c platform.c store.c "${SOLIS_PORTAL_DIR}/solis_portal.c")
 target_compile_definitions(solis_sim PRIVATE SOLIS_SIM_STORE="${SOLIS_SIM_STORE}")
 target_link_libraries(solis_sim PRIVATE solis_ui)
 
 # solis_sim with hot reload: loads ui/ from solis_ui_hot and reloads it whenever
 # it's rebuilt, without closing the window. It links all of LVGL (not only what
 # it uses itself), because the UI library may use any of it.
-add_executable(solis_sim_hot main.c platform.c store.c)
+add_executable(solis_sim_hot main.c platform.c store.c "${SOLIS_PORTAL_DIR}/solis_portal.c")
 target_compile_definitions(solis_sim_hot PRIVATE SOLIS_HOT SOLIS_SIM_STORE="${SOLIS_SIM_STORE}"
     SOLIS_UI_HOT_PATH="$<TARGET_FILE:solis_ui_hot>")
 target_include_directories(solis_sim_hot PRIVATE $<TARGET_PROPERTY:solis_ui,INTERFACE_INCLUDE_DIRECTORIES>)
@@ -54,7 +59,7 @@ target_link_libraries(solis_sim_hot PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,lvgl>"
 add_dependencies(solis_sim_hot solis_ui_hot)
 
 enable_testing()
-add_executable(test_ui test_ui.c platform.c store.c)
+add_executable(test_ui test_ui.c platform.c store.c "${SOLIS_PORTAL_DIR}/solis_portal.c")
 target_link_libraries(test_ui PRIVATE solis_ui)
 add_test(NAME ui COMMAND test_ui)
 

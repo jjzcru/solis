@@ -19,6 +19,7 @@
 - [Storage](Storage.md)
 - [Logging](Logging.md)
 - [Motion and Buttons](Motion-and-Buttons.md)
+- [Wi-Fi and Sound](Wi-Fi-and-Sound.md)
 
 **Working on it**
 
