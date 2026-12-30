@@ -13,8 +13,15 @@ solis/
 │   │   ├── solis_ui.h          init, deinit, buttons; screen size
 │   │   ├── solis_launcher.h    the launcher's API
 │   │   ├── solis_app.h         the app interface and the registry
-│   │   └── solis_spring.h      damped springs for animation (header only)
-│   ├── solis_ui.c              entry points into the launcher
+│   │   ├── solis_spring.h      damped springs for animation (header only)
+│   │   ├── solis_settings.h    system settings: brightness, screen timeout, time zone, sound, Wi-Fi
+│   │   ├── solis_screen.h      the screen off and on, like locking a phone
+│   │   └── solis_chime.h       the chime's samples, shared by board and simulator
+│   ├── solis_ui.c              entry points: applies settings, starts the launcher
+│   ├── settings/solis_settings.c
+│   ├── screen/solis_screen.c
+│   ├── portal/                 the phone setup page: page.html (the source), embed.cmake (into C),
+│   │                           solis_portal.c (its routes); built by the platforms, not into the UI library
 │   ├── launcher/
 │   │   ├── launcher.c          running apps, which view is showing, transitions, buttons
 │   │   ├── launcher_home.c     status bar and pages of app icons
@@ -26,7 +33,8 @@ solis/
 │       ├── face/face.c         draws the face
 │       ├── face/face_model.c   the face's behaviour: springs driven by motion (plain C)
 │       ├── counter/counter.c   taps, saved in the store; also counts BOOT presses
-│       └── about/about.c
+│       ├── about/about.c
+│       └── settings/settings_app.c  after ESP-Brookesia's Settings app
 ├── simulator/                  the Mac host
 │   ├── CMakeLists.txt          solis_sim, solis_sim_hot, the tests
 │   ├── main.c                  window, options, main loop, the B key
@@ -40,13 +48,19 @@ solis/
 │   ├── CMakeLists.txt          adds ../ui as a component
 │   ├── main/main.c             app_main; status, memory, motion, buttons, logging
 │   ├── main/store.c, store.h   solis_store.h on NVS
+│   ├── main/power.c, power.h   the AXP2101: battery level and charging (read-only)
+│   ├── main/wifi.c, wifi.h     Wi-Fi as a station, and SNTP
+│   ├── main/sound.c, sound.h   the speaker
+│   ├── main/portal.c, portal.h the setup hotspot and web server
+│   ├── main/dns_server.c, .h   from ESP-IDF's captive portal example: every name leads to the watch
 │   ├── main/idf_component.yml  the Waveshare BSP, qmi8658 driver, button component
 │   ├── sdkconfig.defaults      chip, flash, PSRAM, LVGL options
 │   ├── partitions.csv
 │   └── .clangd                 lets clangd read the firmware's compile commands
 ├── tools/
 │   ├── dev/sim.sh, fw.sh       the tasks every editor runs
-│   └── icons/                  generates the icon fonts from Phosphor (Node.js)
+│   └── icons/                  generates the icon fonts from Phosphor (Node.js), and the setup page's
+│                               icons (portal_sprite.py)
 ├── docs/wiki/                  this wiki (published by .github/workflows/wiki.yml)
 ├── .github/workflows/          the wiki sync
 ├── .vscode/                    VS Code tasks, debug configs, IntelliSense
@@ -64,6 +78,7 @@ Generated and ignored: `build/` (root), `simulator/build*/`, `firmware/build/`, 
 | Save data, or read another app's | `solis_store.h`. See [Storage](Storage.md) |
 | Animate something physically | `solis_spring.h`. See [Springs and the Face App](Springs-and-Face.md) |
 | Use an icon | `SOLIS_ICON_<NAME>` with a `solis_icons_<size>` font; nothing to register. See [Icons](Icons.md) |
+| Change the phone setup page | Edit `ui/portal/page.html`; it's embedded on the next build. See [Wi-Fi and Sound](Wi-Fi-and-Sound.md#set-up-from-phone) |
 | Add an icon size | `SOLIS_ICON_SIZES` in `ui/CMakeLists.txt` |
 | Change how navigation works | `ui/launcher/launcher.c` (state), `launcher_gesture.c` (input) |
 | Change how home or recents look | `ui/launcher/launcher_home.c`, `launcher_recents.c` |

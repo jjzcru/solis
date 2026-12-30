@@ -1,13 +1,22 @@
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/time.h>
 
 #include <SDL2/SDL.h>
 
+#include "lvgl.h"
 #include "sim_platform.h"
+#include "solis_chime.h"
 #include "solis_log.h"
+#include "solis_portal.h"
 #include "solis_platform.h"
 
 /* solis_log.h: the same format as the board's ESP-IDF logs, coloured the same
@@ -31,6 +40,397 @@ const char *solis_platform_name(void)
     return "simulator";
 }
 
+const char *solis_platform_version(void)
+{
+    return SOLIS_SIM_VERSION; /* `git describe` when CMake configured */
+}
+
+/* Brightness: a black layer over the window, more opaque as brightness drops.
+ * It's on LVGL's system layer, so it stays put when screens change. */
+static lv_obj_t *dimmer;
+
+static bool screen_is_on = true;
+
+void solis_platform_set_screen_on(bool on)
+{
+    screen_is_on = on;
+    SOLIS_LOGI("sim", "screen %s", on ? "on" : "off");
+}
+
+bool sim_screen_on(void)
+{
+    return screen_is_on;
+}
+
+void solis_platform_set_brightness(int percent)
+{
+    if (!lv_is_initialized()) {
+        return;
+    }
+    if (!dimmer) {
+        dimmer = lv_obj_create(lv_layer_sys());
+        lv_obj_remove_style_all(dimmer);
+        lv_obj_set_size(dimmer, LV_PCT(100), LV_PCT(100));
+        lv_obj_set_style_bg_color(dimmer, lv_color_black(), 0);
+        lv_obj_remove_flag(dimmer, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_move_background(dimmer); /* under the round bezel */
+    }
+    percent = percent < 1 ? 1 : percent > 100 ? 100 : percent;
+    lv_obj_set_style_bg_opa(dimmer, (lv_opa_t)((100 - percent) * 220 / 100), 0);
+}
+
+void solis_platform_set_time_zone(const char *posix_tz)
+{
+    setenv("TZ", posix_tz, 1);
+    tzset();
+}
+
+/* ---- the setup hotspot: the page on http://localhost:8080 ----
+ *
+ * There's no hotspot on a Mac, so the simulator serves the page on localhost.
+ * The server is non-blocking and runs from solis_platform_portal_take, which
+ * Settings calls every 250 ms: no thread, so the routes run on the UI's thread
+ * like everything else in the simulator. */
+
+#define PORTAL_PORT 8080
+
+static struct {
+    bool running;
+    int listener;
+    int clients;
+    bool submitted;
+    char ssid[SOLIS_WIFI_SSID_MAX + 1];
+    char password[SOLIS_WIFI_PASSWORD_MAX + 1];
+} portal = {.listener = -1};
+
+static unsigned sim_random(void)
+{
+    return arc4random();
+}
+
+bool solis_platform_portal_start(solis_portal_t *out)
+{
+    if (solis_platform_wifi_state(NULL, 0) == SOLIS_WIFI_OFF) {
+        return false;
+    }
+    snprintf(out->ssid, sizeof out->ssid, "Solis-SIM");
+    solis_portal_make_password(out->password, 10, sim_random);
+    snprintf(out->url, sizeof out->url, "http://localhost:%d", PORTAL_PORT);
+
+    portal = (typeof(portal)){.running = true, .listener = socket(AF_INET, SOCK_STREAM, 0)};
+    int yes = 1;
+    setsockopt(portal.listener, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
+    struct sockaddr_in address = {.sin_family = AF_INET, .sin_port = htons(PORTAL_PORT),
+                                  .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    if (portal.listener < 0 || bind(portal.listener, (struct sockaddr *)&address, sizeof address) != 0 ||
+        listen(portal.listener, 8) != 0) {
+        /* Port taken (another simulator, or the tests): carry on without it. */
+        SOLIS_LOGW("sim", "setup page: port %d is busy", PORTAL_PORT);
+        if (portal.listener >= 0) {
+            close(portal.listener);
+        }
+        portal.listener = -1;
+    } else {
+        fcntl(portal.listener, F_SETFL, O_NONBLOCK);
+        SOLIS_LOGI("sim", "setup page at %s", out->url);
+    }
+    return true;
+}
+
+void solis_platform_portal_stop(void)
+{
+    if (portal.listener >= 0) {
+        close(portal.listener);
+    }
+    memset(&portal, 0, sizeof portal);
+    portal.listener = -1;
+}
+
+int solis_platform_portal_clients(void)
+{
+    return portal.clients;
+}
+
+/* Runs a request through the shared routes and keeps what the page submitted. */
+static const solis_portal_reply_t *route(const char *method, const char *path, const char *request_body)
+{
+    static char buf[4096];
+    static solis_portal_reply_t reply;
+    solis_portal_handle(method, path, request_body, buf, sizeof buf, &reply);
+    if (portal.running) {
+        portal.clients = 1;
+        if (reply.submitted) {
+            portal.submitted = true;
+            snprintf(portal.ssid, sizeof portal.ssid, "%s", reply.ssid);
+            snprintf(portal.password, sizeof portal.password, "%s", reply.password);
+        }
+    }
+    memset(reply.password, 0, sizeof reply.password);
+    return &reply;
+}
+
+int sim_portal_request(const char *method, const char *path, const char *request_body, char *body, size_t size)
+{
+    const solis_portal_reply_t *reply = route(method, path, request_body);
+    if (body && size) {
+        snprintf(body, size, "%.*s", (int)reply->length, reply->body);
+    }
+    return reply->status;
+}
+
+/* One request on a freshly accepted connection; small and local, so a short
+ * blocking read is fine. */
+static void serve(int client)
+{
+    struct timeval timeout = {.tv_usec = 200000};
+    setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
+    int yes = 1;
+    setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof yes);
+    static char request[8192];
+    size_t n = 0;
+    char *body = NULL;
+    long content_length = 0;
+    while (n < sizeof request - 1) {
+        ssize_t got = recv(client, request + n, sizeof request - 1 - n, 0);
+        if (got <= 0) {
+            break;
+        }
+        n += (size_t)got;
+        request[n] = '\0';
+        char *end = strstr(request, "\r\n\r\n");
+        if (end) {
+            body = end + 4;
+            const char *cl = strcasestr(request, "\r\nContent-Length:");
+            content_length = cl ? strtol(cl + 17, NULL, 10) : 0;
+            if ((long)(n - (size_t)(body - request)) >= content_length) {
+                break;
+            }
+        }
+    }
+    request[n] = '\0';
+    char method[8] = "", path[256] = "";
+    if (!body || sscanf(request, "%7s %255s", method, path) != 2) {
+        close(client);
+        return;
+    }
+    body[content_length < (long)(n - (size_t)(body - request)) ? content_length : (long)(n - (size_t)(body - request))] = '\0';
+    const solis_portal_reply_t *reply = route(method, path, body);
+    char head[512];
+    int h = snprintf(head, sizeof head,
+                     "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %zu\r\nCache-Control: no-store\r\n"
+                     "Connection: close\r\n%s%s%s\r\n",
+                     reply->status, reply->reason, reply->type, reply->length, reply->location ? "Location: " : "",
+                     reply->location ? reply->location : "", reply->location ? "\r\n" : "");
+    send(client, head, (size_t)h, 0);
+    send(client, reply->body, reply->length, 0);
+    close(client);
+}
+
+bool solis_platform_portal_take(char *ssid, size_t ssid_size, char *password, size_t password_size)
+{
+    if (!portal.running) {
+        return false;
+    }
+    for (int i = 0; portal.listener >= 0 && i < 8; i++) {
+        int client = accept(portal.listener, NULL, NULL);
+        if (client < 0) {
+            break;
+        }
+        int flags = fcntl(client, F_GETFL);
+        fcntl(client, F_SETFL, flags & ~O_NONBLOCK);
+        serve(client);
+    }
+    if (!portal.submitted) {
+        return false;
+    }
+    snprintf(ssid, ssid_size, "%s", portal.ssid);
+    snprintf(password, password_size, "%s", portal.password);
+    memset(portal.password, 0, sizeof portal.password);
+    portal.submitted = false;
+    return true;
+}
+
+/* ---- sound: the Mac's speakers, when there's a window ---- */
+
+static int volume_percent = 60;
+static int sounds_played;
+static SDL_AudioDeviceID audio;
+
+bool solis_platform_sound_available(void)
+{
+    return true;
+}
+
+void solis_platform_set_volume(int percent)
+{
+    volume_percent = percent < 0 ? 0 : percent > 100 ? 100 : percent;
+}
+
+void solis_platform_play(solis_sound_t sound)
+{
+    (void)sound;
+    sounds_played++;
+    /* Tests have no window and no audio: count the sound, play nothing. */
+    if (volume_percent == 0 || !SDL_WasInit(SDL_INIT_VIDEO)) {
+        return;
+    }
+    if (!audio) {
+        SDL_AudioSpec want = {.freq = SOLIS_CHIME_RATE, .format = AUDIO_S16SYS, .channels = 1, .samples = 1024};
+        if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0 || !(audio = SDL_OpenAudioDevice(NULL, 0, &want, NULL, 0))) {
+            SOLIS_LOGW("sim", "no audio: %s", SDL_GetError());
+            return;
+        }
+        SDL_PauseAudioDevice(audio, 0);
+    }
+    static int16_t samples[SOLIS_CHIME_SAMPLES];
+    for (int i = 0; i < SOLIS_CHIME_SAMPLES; i++) {
+        samples[i] = (int16_t)(solis_chime_sample(i) * volume_percent / 100);
+    }
+    SDL_ClearQueuedAudio(audio);
+    SDL_QueueAudio(audio, samples, sizeof samples);
+}
+
+int sim_sounds_played(void)
+{
+    return sounds_played;
+}
+
+int sim_volume(void)
+{
+    return volume_percent;
+}
+
+/* ---- Wi-Fi: pretend networks ----
+ *
+ * "Solis Home" takes the password solis1234; "Cafe Libre" is open; the others
+ * refuse every password. A scan takes 1.2 s and a join 1 s, measured on LVGL's
+ * clock, so tests drive them by running timers. */
+
+static const struct {
+    const char *ssid;
+    int rssi;
+    const char *password; /* "" open, NULL never accepts */
+} sim_networks[] = {
+    {"Solis Home", -48, "solis1234"},
+    {"Cafe Libre", -63, ""},
+    {"Neighbour 5G", -72, NULL},
+    {"Office Guest", -81, NULL},
+};
+#define SIM_NETWORK_COUNT ((int)(sizeof sim_networks / sizeof sim_networks[0]))
+#define SCAN_MS 1200
+#define JOIN_MS 1000
+
+static struct {
+    solis_wifi_state_t state;
+    bool scanned, scanning;
+    uint32_t scan_started, join_started;
+    char ssid[SOLIS_WIFI_SSID_MAX + 1];
+    bool join_ok;
+} wifi;
+
+static int network_rssi(const char *ssid)
+{
+    for (int i = 0; i < SIM_NETWORK_COUNT; i++) {
+        if (strcmp(sim_networks[i].ssid, ssid) == 0) {
+            return sim_networks[i].rssi;
+        }
+    }
+    return -90;
+}
+
+static int bars(int rssi)
+{
+    return rssi > -60 ? 3 : rssi > -70 ? 2 : 1;
+}
+
+/* Moves pending work along, by the time that has passed. */
+static void wifi_update(void)
+{
+    if (wifi.scanning && lv_tick_elaps(wifi.scan_started) >= SCAN_MS) {
+        wifi.scanning = false;
+        wifi.scanned = true;
+    }
+    if (wifi.state == SOLIS_WIFI_CONNECTING && lv_tick_elaps(wifi.join_started) >= JOIN_MS) {
+        wifi.state = wifi.join_ok ? SOLIS_WIFI_CONNECTED : SOLIS_WIFI_FAILED;
+    }
+}
+
+bool solis_platform_wifi_available(void)
+{
+    return true;
+}
+
+void solis_platform_wifi_enable(bool on)
+{
+    if (on == (wifi.state != SOLIS_WIFI_OFF)) {
+        return;
+    }
+    wifi = (typeof(wifi)){.state = on ? SOLIS_WIFI_IDLE : SOLIS_WIFI_OFF};
+}
+
+void solis_platform_wifi_scan(void)
+{
+    if (wifi.state == SOLIS_WIFI_OFF || wifi.scanning) {
+        return;
+    }
+    wifi.scanning = true;
+    wifi.scan_started = lv_tick_get();
+}
+
+bool solis_platform_wifi_scanning(void)
+{
+    wifi_update();
+    return wifi.scanning;
+}
+
+int solis_platform_wifi_networks(solis_wifi_network_t *out, int max)
+{
+    wifi_update();
+    if (wifi.state == SOLIS_WIFI_OFF || !wifi.scanned) {
+        return 0;
+    }
+    int n = 0;
+    for (int i = 0; i < SIM_NETWORK_COUNT && n < max; i++, n++) {
+        snprintf(out[n].ssid, sizeof out[n].ssid, "%s", sim_networks[i].ssid);
+        out[n].rssi = sim_networks[i].rssi;
+        out[n].secure = !sim_networks[i].password || sim_networks[i].password[0];
+    }
+    return n;
+}
+
+void solis_platform_wifi_connect(const char *ssid, const char *password)
+{
+    if (wifi.state == SOLIS_WIFI_OFF) {
+        return;
+    }
+    snprintf(wifi.ssid, sizeof wifi.ssid, "%s", ssid);
+    wifi.join_ok = false;
+    for (int i = 0; i < SIM_NETWORK_COUNT; i++) {
+        if (strcmp(sim_networks[i].ssid, ssid) == 0 && sim_networks[i].password) {
+            wifi.join_ok = strcmp(sim_networks[i].password, password ? password : "") == 0;
+        }
+    }
+    wifi.state = SOLIS_WIFI_CONNECTING;
+    wifi.join_started = lv_tick_get();
+}
+
+void solis_platform_wifi_disconnect(void)
+{
+    if (wifi.state != SOLIS_WIFI_OFF) {
+        wifi.state = SOLIS_WIFI_IDLE;
+        wifi.ssid[0] = '\0';
+    }
+}
+
+solis_wifi_state_t solis_platform_wifi_state(char *ssid, size_t size)
+{
+    wifi_update();
+    if (ssid && size) {
+        snprintf(ssid, size, "%s", wifi.state == SOLIS_WIFI_OFF ? "" : wifi.ssid);
+    }
+    return wifi.state;
+}
+
 void solis_platform_status(solis_status_t *out)
 {
     time_t now = time(NULL);
@@ -41,7 +441,9 @@ void solis_platform_status(solis_status_t *out)
     out->minute = local.tm_min;
     out->battery_percent = 80;
     out->charging = false;
-    out->wifi_level = 3;
+    char ssid[SOLIS_WIFI_SSID_MAX + 1];
+    solis_wifi_state_t state = solis_platform_wifi_state(ssid, sizeof ssid);
+    out->wifi_level = state == SOLIS_WIFI_OFF ? -1 : state == SOLIS_WIFI_CONNECTED ? bars(network_rssi(ssid)) : 0;
 }
 
 bool solis_platform_memory(uint32_t *free_kb, uint32_t *total_kb)
@@ -106,6 +508,13 @@ bool solis_platform_motion(solis_motion_t *out)
     const Uint8 *keys = SDL_WasInit(SDL_INIT_VIDEO) ? SDL_GetKeyboardState(NULL) : NULL;
     bool left = keys && keys[SDL_SCANCODE_LEFT], right = keys && keys[SDL_SCANCODE_RIGHT];
     bool up = keys && keys[SDL_SCANCODE_UP], down = keys && keys[SDL_SCANCODE_DOWN];
+
+    /* R: the arm hanging down, the screen facing sideways (bottom edge down).
+     * Letting go is raising the watch to look at it (raise to wake). */
+    if (keys && keys[SDL_SCANCODE_R]) {
+        *out = (solis_motion_t){.ay = -1.0f};
+        return true;
+    }
 
     float target_right = (right - left) * MAX_TILT_DEG;
     float target_down = (down - up) * MAX_TILT_DEG;

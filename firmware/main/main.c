@@ -4,6 +4,7 @@
 
 #include "bsp/esp-bsp.h"
 #include "esp_err.h"
+#include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -12,6 +13,10 @@
 #include "iot_button.h"
 #include "qmi8658.h"
 
+#include "esp_timer.h"
+#include "power.h"
+#include "sound.h"
+#include "wifi.h"
 #include "solis_log.h"
 #include "solis_platform.h"
 #include "solis_ui.h"
@@ -48,6 +53,35 @@ const char *solis_platform_name(void)
     return "ESP32-S3";
 }
 
+const char *solis_platform_version(void)
+{
+    /* ESP-IDF fills this from `git describe` of the project at build time. */
+    return esp_app_get_description()->version;
+}
+
+static int brightness_percent = 70;
+static bool screen_on = true;
+
+void solis_platform_set_brightness(int percent)
+{
+    brightness_percent = percent < 1 ? 1 : percent > 100 ? 100 : percent;
+    if (screen_on) { /* while off, remembered for when it comes back */
+        bsp_display_brightness_set(brightness_percent);
+    }
+}
+
+void solis_platform_set_screen_on(bool on)
+{
+    screen_on = on;
+    bsp_display_brightness_set(on ? brightness_percent : 0);
+}
+
+void solis_platform_set_time_zone(const char *posix_tz)
+{
+    setenv("TZ", posix_tz, 1);
+    tzset();
+}
+
 void solis_platform_status(solis_status_t *out)
 {
     time_t now = time(NULL);
@@ -57,9 +91,22 @@ void solis_platform_status(solis_status_t *out)
     out->time_valid = local.tm_year + 1900 >= 2025;
     out->hour = local.tm_hour;
     out->minute = local.tm_min;
-    out->battery_percent = -1; /* until there's an AXP2101 driver */
-    out->charging = false;
-    out->wifi_level = -1; /* until there's Wi-Fi */
+    /* The AXP2101, read at most every 2 s: the status bar asks often, and each
+     * read is three I2C transfers on the bus the touch panel shares. */
+    static power_state_t power = {.percent = -1};
+    static bool read_once;
+    static int64_t read_at_us;
+    int64_t now_us = esp_timer_get_time();
+    if (!read_once || now_us - read_at_us >= 2000000) {
+        read_once = true;
+        read_at_us = now_us;
+        if (!power_read(&power)) {
+            power = (power_state_t){.percent = -1};
+        }
+    }
+    out->battery_percent = power.percent;
+    out->charging = power.charging;
+    out->wifi_level = wifi_signal_bars();
 }
 
 bool solis_platform_memory(uint32_t *free_kb, uint32_t *total_kb)
@@ -152,44 +199,52 @@ bool solis_platform_motion(solis_motion_t *out)
 
 #define BOOT_BUTTON_GPIO 0 /* the side button labelled BOOT; also the strapping pin for download mode */
 
-static void deliver_press(void *press)
+/* A press, packed into the pointer lv_async_call carries: button << 8 | press. */
+static void deliver_press(void *packed)
 {
-    solis_ui_button(SOLIS_BUTTON_BOOT, (solis_press_t)(intptr_t)press);
+    intptr_t value = (intptr_t)packed;
+    solis_ui_button((solis_button_t)(value >> 8), (solis_press_t)(value & 0xFF));
 }
 
 /* The button component calls back from the esp_timer task, whose stack is
  * small (3.5 KB). Handling the press there overflowed it as soon as the UI
  * rendered anything (going home snapshots the app). So only queue the press
  * here; LVGL delivers it from its own task, like every other UI event. */
-static void send_press(solis_press_t press)
+static void send_press(solis_button_t button, solis_press_t press)
 {
     static const char *const names[] = {"click", "double click", "long press"};
-    ESP_LOGI("solis", "BOOT: %s", names[press]);
+    ESP_LOGI("solis", "%s: %s", button == SOLIS_BUTTON_PWR ? "PWR" : "BOOT", names[press]);
     if (bsp_display_lock(100) == ESP_OK) {
-        lv_async_call(deliver_press, (void *)(intptr_t)press);
+        lv_async_call(deliver_press, (void *)(intptr_t)((intptr_t)button << 8 | press));
         bsp_display_unlock();
     }
+}
+
+/* PWR, from the power driver's task: hand it over the same way. */
+static void on_power_button(bool long_press)
+{
+    send_press(SOLIS_BUTTON_PWR, long_press ? SOLIS_PRESS_LONG : SOLIS_PRESS_CLICK);
 }
 
 static void on_click(void *button, void *data)
 {
     (void)button;
     (void)data;
-    send_press(SOLIS_PRESS_CLICK);
+    send_press(SOLIS_BUTTON_BOOT, SOLIS_PRESS_CLICK);
 }
 
 static void on_double_click(void *button, void *data)
 {
     (void)button;
     (void)data;
-    send_press(SOLIS_PRESS_DOUBLE);
+    send_press(SOLIS_BUTTON_BOOT, SOLIS_PRESS_DOUBLE);
 }
 
 static void on_long_press(void *button, void *data)
 {
     (void)button;
     (void)data;
-    send_press(SOLIS_PRESS_LONG);
+    send_press(SOLIS_BUTTON_BOOT, SOLIS_PRESS_LONG);
 }
 
 static void buttons_init(void)
@@ -217,15 +272,19 @@ void app_main(void)
         return;
     }
 
+    sound_init();
+    wifi_init(); /* off until the saved settings, applied by solis_ui_init, turn it on */
+    power_init(); /* the I2C bus exists now (the BSP made it for touch); before the UI reads the battery */
+
     /* LVGL runs in its own task, so take its lock before touching the UI.
      * Despite the header comment, this returns ESP_OK rather than true. */
     ESP_ERROR_CHECK(bsp_display_lock(-1));
     solis_ui_init();
     bsp_display_unlock();
 
-    ESP_ERROR_CHECK(bsp_display_brightness_set(70));
 
     buttons_init();
+    power_watch_button(on_power_button);
     motion_init();
     solis_motion_t m;
     if (solis_platform_motion(&m)) {

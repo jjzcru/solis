@@ -1,0 +1,1058 @@
+/* Settings, after ESP-Brookesia's Settings app (brookesia_app_settings): a list
+ * of sections in rounded cards, each opening a page with a header and back
+ * button. Adapted to the round screen: a narrower centred column, a header low
+ * enough to sit inside the circle, and room at the bottom for the home gesture.
+ *
+ * Pages: My device, Wi-Fi (and joining a network), Sound, Display &
+ * brightness, Time zone. A page whose hardware is missing shows as
+ * unavailable, as Brookesia does without the service. The values themselves
+ * live in solis_settings.h. */
+#include <stdio.h>
+#include <string.h>
+
+#include "solis_app.h"
+#include "solis_log.h"
+#include "solis_platform.h"
+#include "solis_settings.h"
+#include "solis_ui.h"
+
+#define TAG "settings"
+
+/* Brookesia's dark palette, as the launcher uses. */
+#define BG_COLOR 0x1A1A1A
+#define CARD_COLOR 0x2C2C2E
+#define DIVIDER_COLOR 0x3A3A3C
+#define TEXT_COLOR 0xFFFFFF
+#define SUBTLE_COLOR 0x8E8E93
+#define ACCENT_COLOR 0x0A84FF
+#define DANGER_COLOR 0xFF453A
+
+#define COLUMN_WIDTH 330
+#define HEADER_Y 30
+#define HEADER_HEIGHT 52
+#define LIST_TOP (HEADER_Y + HEADER_HEIGHT + 8)
+#define ROW_HEIGHT 58
+#define ICON_SIZE 34
+#define CARD_RADIUS 16
+
+#define MAX_NETWORKS 12
+#define REFRESH_MS 400
+
+typedef enum {
+    PAGE_HOME,
+    PAGE_DEVICE,
+    PAGE_WIFI,
+    PAGE_WIFI_JOIN,
+    PAGE_WIFI_PHONE, /* set up from a phone: the setup hotspot */
+    PAGE_SOUND,
+    PAGE_DISPLAY,
+    PAGE_TIME_ZONE,
+    PAGE_SCREEN_TIMEOUT, /* under Display */
+} page_t;
+
+static lv_obj_t *screen;
+static lv_obj_t *page;
+static lv_obj_t *column_now; /* the current page's scrolling list, if it has one */
+static page_t current;
+static lv_obj_t *brightness_value;
+static lv_obj_t *volume_value;
+static lv_timer_t *refresh_timer;
+static char shown[512]; /* what the current page was drawn from; see describe() */
+
+/* The join page. */
+static struct {
+    char ssid[SOLIS_WIFI_SSID_MAX + 1];
+    lv_obj_t *password;
+    lv_obj_t *status;
+    bool joining;
+} join;
+
+static void show(page_t which);
+
+static page_t parent_of(page_t which)
+{
+    if (which == PAGE_WIFI_JOIN || which == PAGE_WIFI_PHONE) {
+        return PAGE_WIFI;
+    }
+    return which == PAGE_SCREEN_TIMEOUT ? PAGE_DISPLAY : PAGE_HOME;
+}
+
+/* ---- building blocks ---- */
+
+static lv_obj_t *box(lv_obj_t *parent)
+{
+    lv_obj_t *obj = lv_obj_create(parent);
+    lv_obj_remove_style_all(obj);
+    lv_obj_remove_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
+    return obj;
+}
+
+static lv_obj_t *text(lv_obj_t *parent, const char *string, const lv_font_t *font, uint32_t color)
+{
+    lv_obj_t *label = lv_label_create(parent);
+    lv_obj_set_style_text_font(label, font, 0);
+    lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
+    lv_label_set_text(label, string);
+    return label;
+}
+
+static void on_back(lv_event_t *e)
+{
+    (void)e;
+    show(parent_of(current));
+}
+
+/* The header: a back button on sub-pages, and the title. */
+static void header(const char *title, bool back)
+{
+    lv_obj_t *bar = box(page);
+    lv_obj_set_size(bar, COLUMN_WIDTH, HEADER_HEIGHT);
+    lv_obj_align(bar, LV_ALIGN_TOP_MID, 0, HEADER_Y);
+
+    lv_obj_t *label = text(bar, title, &lv_font_montserrat_28, TEXT_COLOR);
+    /* Long titles (a network's name) stop short of the back button. */
+    lv_obj_set_style_max_width(label, COLUMN_WIDTH - 140, 0);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+    lv_obj_center(label);
+
+    if (back) {
+        lv_obj_t *button = lv_button_create(bar);
+        lv_obj_set_size(button, 44, 44);
+        lv_obj_set_style_radius(button, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(button, lv_color_hex(CARD_COLOR), 0);
+        lv_obj_set_style_shadow_width(button, 0, 0);
+        /* Inset so it stays inside the circle: at this height the screen's
+         * visible edge is about 80 px in from the side. */
+        lv_obj_align(button, LV_ALIGN_LEFT_MID, 22, 0);
+        lv_obj_add_event_cb(button, on_back, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *arrow = text(button, SOLIS_ICON_CARET_LEFT, &solis_icons_24, TEXT_COLOR);
+        lv_obj_center(arrow);
+    }
+}
+
+/* The scrolling column under the header. */
+static lv_obj_t *list(void)
+{
+    lv_obj_t *column = box(page);
+    lv_obj_set_size(column, COLUMN_WIDTH + 20, SOLIS_SCREEN_SIZE - LIST_TOP);
+    lv_obj_align(column, LV_ALIGN_TOP_MID, 0, LIST_TOP);
+    lv_obj_set_flex_flow(column, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(column, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(column, 10, 0);
+    /* Room to scroll the last card above the curved bottom and the home gesture. */
+    lv_obj_set_style_pad_bottom(column, 110, 0);
+    lv_obj_add_flag(column, LV_OBJ_FLAG_SCROLLABLE);
+    /* LVGL starts a drag on the clickable object under the finger and scrolls
+     * the nearest scrollable parent. Cards, captions and info rows aren't
+     * clickable, so the column must be: otherwise a drag that starts on them
+     * lands on the screen, which doesn't scroll, and nothing moves. */
+    lv_obj_add_flag(column, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scroll_dir(column, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(column, LV_SCROLLBAR_MODE_OFF);
+    column_now = column;
+    return column;
+}
+
+static lv_obj_t *caption(lv_obj_t *column, const char *string)
+{
+    lv_obj_t *label = text(column, string, &lv_font_montserrat_14, SUBTLE_COLOR);
+    lv_obj_set_width(label, COLUMN_WIDTH - 24);
+    return label;
+}
+
+static void note(lv_obj_t *column, const char *string)
+{
+    lv_obj_t *label = caption(column, string);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+}
+
+/* A rounded card that holds rows. */
+static lv_obj_t *card(lv_obj_t *column)
+{
+    lv_obj_t *c = box(column);
+    lv_obj_set_size(c, COLUMN_WIDTH, LV_SIZE_CONTENT);
+    lv_obj_set_style_radius(c, CARD_RADIUS, 0);
+    lv_obj_set_style_bg_color(c, lv_color_hex(CARD_COLOR), 0);
+    lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
+    lv_obj_set_style_clip_corner(c, true, 0);
+    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
+    return c;
+}
+
+/* A row: optional coloured icon, title, value on the right, optional chevron.
+ * Rows after the first in a card get a divider line above them. */
+static lv_obj_t *row(lv_obj_t *c, const char *icon, uint32_t icon_color, const char *title, const char *value,
+                     bool chevron)
+{
+    lv_obj_t *r = box(c);
+    lv_obj_set_size(r, LV_PCT(100), ROW_HEIGHT);
+    lv_obj_set_style_pad_hor(r, 12, 0);
+    lv_obj_set_style_pad_column(r, 12, 0);
+    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_bg_color(r, lv_color_hex(DIVIDER_COLOR), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(r, LV_OPA_COVER, LV_STATE_PRESSED);
+    if (lv_obj_get_child_count(c) > 1) {
+        lv_obj_set_style_border_side(r, LV_BORDER_SIDE_TOP, 0);
+        lv_obj_set_style_border_width(r, 1, 0);
+        lv_obj_set_style_border_color(r, lv_color_hex(DIVIDER_COLOR), 0);
+    }
+
+    if (icon) {
+        lv_obj_t *badge = box(r);
+        lv_obj_set_size(badge, ICON_SIZE, ICON_SIZE);
+        lv_obj_set_style_radius(badge, 10, 0);
+        lv_obj_set_style_bg_color(badge, lv_color_hex(icon_color), 0);
+        lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
+        lv_obj_t *glyph = text(badge, icon, &solis_icons_24, TEXT_COLOR);
+        lv_obj_center(glyph);
+    }
+
+    lv_obj_t *t = text(r, title, &lv_font_montserrat_16, TEXT_COLOR);
+    lv_obj_set_flex_grow(t, 1);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+
+    if (value) {
+        lv_obj_t *v = text(r, value, &lv_font_montserrat_16, SUBTLE_COLOR);
+        lv_obj_set_style_max_width(v, 130, 0);
+        lv_label_set_long_mode(v, LV_LABEL_LONG_DOT);
+    }
+    if (chevron) {
+        text(r, SOLIS_ICON_CARET_RIGHT, &solis_icons_16, SUBTLE_COLOR);
+    }
+    return r;
+}
+
+/* A slider across a card, between a small and a large icon. Its callback gets
+ * VALUE_CHANGED while dragging and RELEASED at the end. */
+static lv_obj_t *slider_row(lv_obj_t *c, const char *low, const char *high, int min, int max, int value,
+                            lv_event_cb_t cb)
+{
+    lv_obj_t *r = box(c);
+    lv_obj_set_size(r, LV_PCT(100), ROW_HEIGHT);
+    lv_obj_set_style_pad_hor(r, 16, 0);
+    lv_obj_set_style_pad_column(r, 12, 0);
+    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    text(r, low, &solis_icons_16, SUBTLE_COLOR);
+    lv_obj_t *slider = lv_slider_create(r);
+    lv_obj_set_flex_grow(slider, 1);
+    lv_obj_set_height(slider, 10);
+    lv_slider_set_range(slider, min, max);
+    lv_slider_set_value(slider, value, LV_ANIM_OFF);
+    lv_obj_set_style_bg_color(slider, lv_color_hex(DIVIDER_COLOR), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(slider, lv_color_hex(ACCENT_COLOR), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(slider, lv_color_hex(TEXT_COLOR), LV_PART_KNOB);
+    lv_obj_set_style_pad_all(slider, 6, LV_PART_KNOB);
+    lv_obj_add_event_cb(slider, cb, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_add_event_cb(slider, cb, LV_EVENT_RELEASED, NULL);
+    text(r, high, &solis_icons_24, SUBTLE_COLOR);
+    return slider;
+}
+
+/* A switch at the end of a row. */
+static lv_obj_t *switch_in(lv_obj_t *r, bool on, lv_event_cb_t cb)
+{
+    lv_obj_t *toggle = lv_switch_create(r);
+    lv_obj_set_style_bg_color(toggle, lv_color_hex(DIVIDER_COLOR), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(toggle, lv_color_hex(0x30D158), LV_PART_INDICATOR | LV_STATE_CHECKED);
+    if (on) {
+        lv_obj_add_state(toggle, LV_STATE_CHECKED);
+    }
+    lv_obj_add_event_cb(toggle, cb, LV_EVENT_VALUE_CHANGED, NULL);
+    return toggle;
+}
+
+/* A row that does something when tapped. */
+static lv_obj_t *tap_row(lv_obj_t *r, lv_event_cb_t cb, void *data)
+{
+    lv_obj_add_flag(r, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(r, cb, LV_EVENT_CLICKED, data);
+    return r;
+}
+
+/* A row whose title is an action, in a colour: "Forget this network". */
+static void action_row(lv_obj_t *c, const char *title, uint32_t color, lv_event_cb_t cb)
+{
+    lv_obj_t *r = tap_row(row(c, NULL, 0, title, NULL, false), cb, NULL);
+    lv_obj_set_style_text_color(lv_obj_get_child(r, 0), lv_color_hex(color), 0);
+}
+
+static void on_open(lv_event_t *e)
+{
+    page_t target = (page_t)(intptr_t)lv_event_get_user_data(e);
+    if (target == PAGE_WIFI && solis_settings_wifi_enabled()) {
+        solis_platform_wifi_scan(); /* fresh results each time the page opens */
+    }
+    show(target);
+}
+
+/* A row that opens a page. */
+static void nav_row(lv_obj_t *c, page_t target, const char *icon, uint32_t color, const char *title,
+                    const char *value)
+{
+    tap_row(row(c, icon, color, title, value, true), on_open, (void *)(intptr_t)target);
+}
+
+/* ---- Wi-Fi, as the pages show it ---- */
+
+/* The filled icons: each is the whole fan with the signal shaded in, so all
+ * three are the same size and line up (the outline ones shrink to the bottom). */
+static const char *signal_icon(int rssi)
+{
+    return rssi > -60 ? SOLIS_ICON_WIFI_HIGH_FILL : rssi > -70 ? SOLIS_ICON_WIFI_MEDIUM_FILL : SOLIS_ICON_WIFI_LOW_FILL;
+}
+
+/* One line for the Wi-Fi row on the list. */
+static const char *wifi_summary(char *buf, size_t size)
+{
+    if (!solis_platform_wifi_available()) {
+        return "Unavailable";
+    }
+    if (!solis_settings_wifi_enabled()) {
+        return "Off";
+    }
+    char ssid[SOLIS_WIFI_SSID_MAX + 1];
+    switch (solis_platform_wifi_state(ssid, sizeof ssid)) {
+    case SOLIS_WIFI_CONNECTED:
+        snprintf(buf, size, "%s", ssid);
+        return buf;
+    case SOLIS_WIFI_CONNECTING:
+        return "Joining...";
+    default:
+        return "Not connected";
+    }
+}
+
+/* ---- pages ---- */
+
+static void home_page(void)
+{
+    header("Settings", false);
+    lv_obj_t *column = list();
+
+    nav_row(card(column), PAGE_DEVICE, SOLIS_ICON_SPHERE, 0x5E5CE6, "My device", "Solis");
+
+    char percent[8], wifi[SOLIS_WIFI_SSID_MAX + 1];
+    lv_snprintf(percent, sizeof percent, "%d%%", solis_settings_brightness());
+    lv_obj_t *main_card = card(column);
+    nav_row(main_card, PAGE_WIFI, SOLIS_ICON_WIFI_HIGH, ACCENT_COLOR, "Wi-Fi", wifi_summary(wifi, sizeof wifi));
+    char sound[16] = "Unavailable";
+    if (solis_platform_sound_available()) {
+        lv_snprintf(sound, sizeof sound, solis_settings_muted() ? "Muted" : "%d%%", solis_settings_volume());
+    }
+    nav_row(main_card, PAGE_SOUND, SOLIS_ICON_SPEAKER_HIGH, 0xFF375F, "Sound", sound);
+    nav_row(main_card, PAGE_DISPLAY, SOLIS_ICON_SUN, 0xFF9F0A, "Display & brightness", percent);
+    nav_row(main_card, PAGE_TIME_ZONE, SOLIS_ICON_GLOBE, 0x30D158, "Time zone",
+            solis_time_zones[solis_settings_time_zone()].name);
+}
+
+static void device_page(void)
+{
+    header("My device", true);
+    lv_obj_t *column = list();
+
+    /* A hero card: the device and the board it runs on. */
+    lv_obj_t *hero = card(column);
+    lv_obj_set_flex_align(hero, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_ver(hero, 14, 0);
+    lv_obj_set_style_pad_row(hero, 4, 0);
+    text(hero, SOLIS_ICON_SPHERE, &solis_icons_48, TEXT_COLOR);
+    text(hero, "Solis", &lv_font_montserrat_28, TEXT_COLOR);
+    lv_obj_t *board = text(hero, "Waveshare ESP32-S3\nTouch AMOLED 1.75\"", &lv_font_montserrat_14, SUBTLE_COLOR);
+    lv_obj_set_style_text_align(board, LV_TEXT_ALIGN_CENTER, 0);
+
+    caption(column, "System");
+    lv_obj_t *system = card(column);
+    row(system, NULL, 0, "Platform", solis_platform_name(), false);
+    row(system, NULL, 0, "Firmware", solis_platform_version(), false);
+    char lvgl[16];
+    lv_snprintf(lvgl, sizeof lvgl, "%d.%d.%d", LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR, LVGL_VERSION_PATCH);
+    row(system, NULL, 0, "LVGL", lvgl, false);
+    char apps[8];
+    lv_snprintf(apps, sizeof apps, "%d", (int)solis_app_count);
+    row(system, NULL, 0, "Apps", apps, false);
+
+    caption(column, "Status");
+    lv_obj_t *status = card(column);
+    uint32_t free_kb, total_kb;
+    char memory[32] = "Unavailable";
+    if (solis_platform_memory(&free_kb, &total_kb)) {
+        lv_snprintf(memory, sizeof memory, "%lu of %lu KB", (unsigned long)free_kb, (unsigned long)total_kb);
+    }
+    row(status, NULL, 0, "Free memory", memory, false);
+    uint32_t s = lv_tick_get() / 1000;
+    char uptime[24];
+    lv_snprintf(uptime, sizeof uptime, "%02lu:%02lu:%02lu", (unsigned long)(s / 3600), (unsigned long)(s / 60 % 60),
+                (unsigned long)(s % 60));
+    row(status, NULL, 0, "Uptime", uptime, false);
+    solis_status_t st;
+    solis_platform_status(&st);
+    char battery[16] = "Unavailable";
+    if (st.battery_percent >= 0) {
+        lv_snprintf(battery, sizeof battery, "%d%%%s", st.battery_percent, st.charging ? ", charging" : "");
+    }
+    row(status, NULL, 0, "Battery", battery, false);
+}
+
+/* Sound: shown, as Brookesia shows a page whose service is missing. */
+static void unavailable_page(const char *title, const char *icon, uint32_t color, const char *why)
+{
+    header(title, true);
+    lv_obj_t *column = list();
+    lv_obj_t *c = card(column);
+    lv_obj_t *r = row(c, icon, color, title, "Unavailable", false);
+    lv_obj_set_style_opa(r, LV_OPA_50, 0);
+    note(column, why);
+}
+
+static void on_volume(lv_event_t *e)
+{
+    int value = lv_slider_get_value(lv_event_get_target(e));
+    bool released = lv_event_get_code(e) == LV_EVENT_RELEASED;
+    solis_settings_set_volume(value, released);
+    lv_label_set_text_fmt(volume_value, "%d%%", value);
+    if (released) {
+        solis_platform_play(SOLIS_SOUND_CHIME); /* hear the new level */
+    }
+}
+
+static void on_mute(lv_event_t *e)
+{
+    solis_settings_set_muted(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+    show(PAGE_SOUND);
+}
+
+static void on_test_sound(lv_event_t *e)
+{
+    (void)e;
+    solis_platform_play(SOLIS_SOUND_CHIME);
+}
+
+static void sound_page(void)
+{
+    if (!solis_platform_sound_available()) {
+        unavailable_page("Sound", SOLIS_ICON_SPEAKER_HIGH, 0xFF375F, "This device has no speaker.");
+        return;
+    }
+    header("Sound", true);
+    lv_obj_t *column = list();
+    bool muted = solis_settings_muted();
+
+    caption(column, "Volume");
+    lv_obj_t *c = card(column);
+    lv_obj_t *top = row(c, muted ? SOLIS_ICON_SPEAKER_SLASH : SOLIS_ICON_SPEAKER_HIGH, 0xFF375F, "Volume", "", false);
+    volume_value = lv_obj_get_child(top, -1);
+    lv_label_set_text_fmt(volume_value, muted ? "Muted" : "%d%%", solis_settings_volume());
+    lv_obj_t *slider =
+        slider_row(c, SOLIS_ICON_SPEAKER_LOW, SOLIS_ICON_SPEAKER_HIGH, 0, 100, solis_settings_volume(), on_volume);
+    if (muted) { /* the level comes back when unmuted */
+        lv_obj_add_state(slider, LV_STATE_DISABLED);
+        lv_obj_set_style_opa(lv_obj_get_parent(slider), LV_OPA_40, 0);
+    }
+
+    lv_obj_t *options = card(column);
+    switch_in(row(options, NULL, 0, "Mute", NULL, false), muted, on_mute);
+    if (!muted) {
+        action_row(options, "Play test sound", ACCENT_COLOR, on_test_sound);
+    }
+}
+
+static void on_wifi_switch(lv_event_t *e)
+{
+    bool on = lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED);
+    solis_settings_set_wifi_enabled(on);
+    if (on) {
+        solis_platform_wifi_scan();
+    }
+    show(PAGE_WIFI);
+}
+
+static void on_network(lv_event_t *e)
+{
+    lv_obj_t *r = lv_event_get_current_target(e);
+    bool secure = (bool)(intptr_t)lv_event_get_user_data(e);
+    /* The title label holds the network's name. */
+    const char *ssid = lv_label_get_text(lv_obj_get_child(r, 0));
+    char saved[SOLIS_WIFI_SSID_MAX + 1];
+    bool is_saved = solis_settings_wifi_saved(saved, sizeof saved) && strcmp(saved, ssid) == 0;
+    if (secure && !is_saved) {
+        snprintf(join.ssid, sizeof join.ssid, "%s", ssid);
+        show(PAGE_WIFI_JOIN);
+        return;
+    }
+    solis_settings_wifi_join(ssid, secure ? NULL : "");
+    show(PAGE_WIFI);
+}
+
+static void on_rejoin(lv_event_t *e)
+{
+    (void)e;
+    char saved[SOLIS_WIFI_SSID_MAX + 1];
+    if (solis_settings_wifi_saved(saved, sizeof saved)) {
+        solis_settings_wifi_join(saved, NULL);
+    }
+    show(PAGE_WIFI);
+}
+
+static void on_disconnect(lv_event_t *e)
+{
+    (void)e;
+    solis_platform_wifi_disconnect();
+    show(PAGE_WIFI);
+}
+
+static void on_forget(lv_event_t *e)
+{
+    (void)e;
+    solis_settings_wifi_forget();
+    show(PAGE_WIFI);
+}
+
+static void on_search(lv_event_t *e)
+{
+    (void)e;
+    solis_platform_wifi_scan();
+    show(PAGE_WIFI);
+}
+
+static void on_phone_setup(lv_event_t *e)
+{
+    (void)e;
+    solis_settings_portal_start(); /* the page says so if it can't */
+    show(PAGE_WIFI_PHONE);
+}
+
+static void on_portal_stop(lv_event_t *e)
+{
+    (void)e;
+    show(PAGE_WIFI); /* leaving the page closes the hotspot */
+}
+
+/* What the phone setup is doing, in a few words. */
+static void portal_progress(char *out, size_t size, uint32_t *color)
+{
+    const char *joining = solis_settings_portal_joining();
+    char ssid[SOLIS_WIFI_SSID_MAX + 1];
+    solis_wifi_state_t state = solis_platform_wifi_state(ssid, sizeof ssid);
+    *color = SUBTLE_COLOR;
+    if (joining[0] && strcmp(ssid, joining) == 0 && state == SOLIS_WIFI_CONNECTED) {
+        snprintf(out, size, "Joined %s", joining);
+        *color = 0x30D158;
+    } else if (joining[0] && strcmp(ssid, joining) == 0 && state == SOLIS_WIFI_FAILED) {
+        snprintf(out, size, "Couldn't join %s", joining);
+        *color = DANGER_COLOR;
+    } else if (joining[0]) {
+        snprintf(out, size, "Joining %s...", joining);
+    } else if (solis_platform_portal_clients() > 0) {
+        snprintf(out, size, "Phone connected");
+        *color = TEXT_COLOR;
+    } else {
+        snprintf(out, size, "Waiting for your phone");
+    }
+}
+
+static void phone_page(void)
+{
+    header("Phone setup", true);
+    lv_obj_t *column = list();
+    const solis_portal_t *portal = solis_settings_portal();
+    if (!portal) {
+        note(column, "Couldn't start the setup network. Try again, or turn Wi-Fi off and on.");
+        return;
+    }
+
+    /* A QR code phones' cameras read as "join this network". */
+    char qr[96];
+    int length = snprintf(qr, sizeof qr, "WIFI:T:WPA;S:%s;P:%s;;", portal->ssid, portal->password);
+    lv_obj_t *code = lv_qrcode_create(column);
+    lv_qrcode_set_size(code, 150);
+    lv_qrcode_set_dark_color(code, lv_color_black());
+    lv_qrcode_set_light_color(code, lv_color_white());
+    lv_obj_set_style_border_color(code, lv_color_white(), 0);
+    lv_obj_set_style_border_width(code, 8, 0); /* the quiet zone scanners need */
+    lv_obj_set_style_radius(code, 8, 0);
+    lv_qrcode_update(code, qr, (uint32_t)length);
+
+    note(column, "Scan with your phone's camera to join the watch's network; the setup page opens by itself. "
+                 "Or join it by hand:");
+    lv_obj_t *details = card(column);
+    row(details, NULL, 0, "Network", portal->ssid, false);
+    row(details, NULL, 0, "Password", portal->password, false);
+    /* "http://" is noise on a small screen. */
+    const char *url = strncmp(portal->url, "http://", 7) == 0 ? portal->url + 7 : portal->url;
+    row(details, NULL, 0, "Then open", url, false);
+
+    char progress[64];
+    uint32_t color;
+    portal_progress(progress, sizeof progress, &color);
+    lv_obj_t *status = card(column);
+    lv_obj_t *r = row(status, NULL, 0, progress, NULL, false);
+    lv_obj_set_style_text_color(lv_obj_get_child(r, 0), lv_color_hex(color), 0);
+    action_row(status, "Stop", DANGER_COLOR, on_portal_stop);
+}
+
+static void wifi_page(void)
+{
+    header("Wi-Fi", true);
+    lv_obj_t *column = list();
+
+    bool available = solis_platform_wifi_available();
+    bool on = solis_settings_wifi_enabled();
+    lv_obj_t *top = card(column);
+    lv_obj_t *r = row(top, SOLIS_ICON_WIFI_HIGH, ACCENT_COLOR, "Wi-Fi", NULL, false);
+    lv_obj_t *toggle = switch_in(r, on, on_wifi_switch);
+    if (!available) {
+        lv_obj_add_state(toggle, LV_STATE_DISABLED);
+    }
+
+    if (!available) {
+        note(column, "This device has no Wi-Fi.");
+        return;
+    }
+    tap_row(row(card(column), SOLIS_ICON_DEVICE_MOBILE, 0x5E5CE6, "Set up from phone", NULL, true), on_phone_setup,
+            NULL);
+    if (!on) {
+        note(column, "Turn Wi-Fi on to join a network and set the clock from the internet.");
+        return;
+    }
+
+    char ssid[SOLIS_WIFI_SSID_MAX + 1] = "", saved[SOLIS_WIFI_SSID_MAX + 1] = "";
+    solis_wifi_state_t state = solis_platform_wifi_state(ssid, sizeof ssid);
+    bool has_saved = solis_settings_wifi_saved(saved, sizeof saved);
+    bool active = state == SOLIS_WIFI_CONNECTED || state == SOLIS_WIFI_CONNECTING || state == SOLIS_WIFI_FAILED;
+
+    /* The network in use, or the saved one. */
+    if (active || has_saved) {
+        caption(column, active ? "Current network" : "Saved network");
+        lv_obj_t *now = card(column);
+        if (active) {
+            const char *how = state == SOLIS_WIFI_CONNECTED    ? "Connected"
+                              : state == SOLIS_WIFI_CONNECTING ? "Joining..."
+                                                               : "Couldn't join";
+            lv_obj_t *n = row(now, NULL, 0, ssid, how, false);
+            if (state == SOLIS_WIFI_FAILED) {
+                lv_obj_set_style_text_color(lv_obj_get_child(n, -1), lv_color_hex(DANGER_COLOR), 0);
+            }
+        } else {
+            tap_row(row(now, NULL, 0, saved, "Join", false), on_rejoin, NULL);
+        }
+        if (state == SOLIS_WIFI_CONNECTED || state == SOLIS_WIFI_CONNECTING) {
+            action_row(now, "Disconnect", ACCENT_COLOR, on_disconnect);
+        }
+        if (has_saved) {
+            action_row(now, "Forget this network", DANGER_COLOR, on_forget);
+        }
+    }
+
+    /* Networks nearby, strongest first. */
+    bool scanning = solis_platform_wifi_scanning();
+    caption(column, scanning ? "Searching for networks..." : "Nearby networks");
+    static solis_wifi_network_t found[MAX_NETWORKS];
+    int count = solis_platform_wifi_networks(found, MAX_NETWORKS);
+    lv_obj_t *nearby = card(column);
+    for (int i = 0; i < count; i++) {
+        bool connected_here = state == SOLIS_WIFI_CONNECTED && strcmp(found[i].ssid, ssid) == 0;
+        lv_obj_t *n = row(nearby, NULL, 0, found[i].ssid, NULL, false);
+        if (connected_here) {
+            text(n, SOLIS_ICON_CHECK, &solis_icons_24, ACCENT_COLOR);
+        } else {
+            tap_row(n, on_network, (void *)(intptr_t)found[i].secure);
+        }
+        if (found[i].secure) {
+            /* 21 px: the same height as the 24 px Wi-Fi icon (see ui/CMakeLists.txt). */
+            text(n, SOLIS_ICON_LOCK_SIMPLE_FILL, &solis_icons_21, TEXT_COLOR);
+        }
+        text(n, signal_icon(found[i].rssi), &solis_icons_24, TEXT_COLOR);
+    }
+    if (count == 0) {
+        row(nearby, NULL, 0, scanning ? "Searching..." : "No networks found", NULL, false);
+    }
+    if (!scanning) {
+        tap_row(row(card(column), SOLIS_ICON_ARROW_CLOCKWISE, 0x636366, "Search again", NULL, false), on_search, NULL);
+    }
+}
+
+/* ---- joining a network: the password ---- */
+
+static void on_join(lv_event_t *e)
+{
+    (void)e;
+    const char *password = lv_textarea_get_text(join.password);
+    size_t length = strlen(password);
+    if (length < 8 || length > 63) {
+        /* WPA2 and WPA3 passwords are 8 to 63 characters. */
+        lv_label_set_text(join.status, "Wi-Fi passwords have 8 to 63 characters.");
+        lv_obj_set_style_text_color(join.status, lv_color_hex(DANGER_COLOR), 0);
+        return;
+    }
+    solis_settings_wifi_join(join.ssid, password);
+    join.joining = true;
+    lv_label_set_text(join.status, "Joining...");
+    lv_obj_set_style_text_color(join.status, lv_color_hex(SUBTLE_COLOR), 0);
+}
+
+static void on_cancel(lv_event_t *e)
+{
+    (void)e;
+    show(PAGE_WIFI);
+}
+
+static void join_page(void)
+{
+    header(join.ssid, true);
+    join.joining = false;
+
+    lv_obj_t *field = lv_textarea_create(page);
+    join.password = field;
+    lv_obj_set_size(field, 290, 46);
+    lv_obj_align(field, LV_ALIGN_TOP_MID, 0, LIST_TOP);
+    lv_textarea_set_one_line(field, true);
+    lv_textarea_set_password_mode(field, true);
+    lv_textarea_set_max_length(field, 63);
+    lv_textarea_set_placeholder_text(field, "Password");
+    lv_obj_set_style_text_font(field, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_color(field, lv_color_hex(TEXT_COLOR), 0);
+    lv_obj_set_style_text_color(field, lv_color_hex(SUBTLE_COLOR), LV_PART_TEXTAREA_PLACEHOLDER);
+    lv_obj_set_style_bg_color(field, lv_color_hex(CARD_COLOR), 0);
+    lv_obj_set_style_border_width(field, 0, 0);
+    lv_obj_set_style_radius(field, 12, 0);
+    lv_obj_set_style_pad_hor(field, 14, 0);
+    lv_obj_add_state(field, LV_STATE_FOCUSED); /* show the cursor */
+
+    /* The keyboard sits in the screen's widest band, around the middle: at its
+     * top and bottom edges the circle is still about 400 px across. */
+    lv_obj_t *keys = lv_keyboard_create(page);
+    lv_obj_set_size(keys, 396, 200);
+    lv_obj_align(keys, LV_ALIGN_TOP_MID, 0, LIST_TOP + 56);
+    lv_keyboard_set_textarea(keys, field);
+    lv_obj_set_style_bg_opa(keys, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_pad_all(keys, 0, 0);
+    lv_obj_set_style_pad_gap(keys, 4, 0);
+    lv_obj_set_style_bg_color(keys, lv_color_hex(CARD_COLOR), LV_PART_ITEMS);
+    lv_obj_set_style_bg_color(keys, lv_color_hex(DIVIDER_COLOR), LV_PART_ITEMS | LV_STATE_PRESSED);
+    lv_obj_set_style_text_color(keys, lv_color_hex(TEXT_COLOR), LV_PART_ITEMS);
+    lv_obj_set_style_border_width(keys, 0, LV_PART_ITEMS);
+    lv_obj_set_style_shadow_width(keys, 0, LV_PART_ITEMS);
+    lv_obj_set_style_radius(keys, 8, LV_PART_ITEMS);
+    /* LVGL draws the control keys (1#, ABC, delete, ✓) as "checked". */
+    lv_obj_set_style_bg_color(keys, lv_color_hex(0x48484A), LV_PART_ITEMS | LV_STATE_CHECKED);
+    lv_obj_set_style_text_color(keys, lv_color_hex(TEXT_COLOR), LV_PART_ITEMS | LV_STATE_CHECKED);
+    /* The ✓ key joins; the keyboard key goes back. */
+    lv_obj_add_event_cb(keys, on_join, LV_EVENT_READY, NULL);
+    lv_obj_add_event_cb(field, on_join, LV_EVENT_READY, NULL); /* the ↵ key tells the field */
+    lv_obj_add_event_cb(keys, on_cancel, LV_EVENT_CANCEL, NULL);
+
+    join.status = text(page, "Type the password, then tap " LV_SYMBOL_OK, &lv_font_montserrat_14, SUBTLE_COLOR);
+    lv_obj_set_width(join.status, 270);
+    lv_label_set_long_mode(join.status, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(join.status, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(join.status, LV_ALIGN_TOP_MID, 0, LIST_TOP + 264);
+}
+
+/* While joining from the password page: back to Wi-Fi once joined, or say so. */
+static void join_progress(void)
+{
+    if (!join.joining) {
+        return;
+    }
+    char ssid[SOLIS_WIFI_SSID_MAX + 1];
+    solis_wifi_state_t state = solis_platform_wifi_state(ssid, sizeof ssid);
+    if (strcmp(ssid, join.ssid) != 0 || state == SOLIS_WIFI_CONNECTING) {
+        return;
+    }
+    join.joining = false;
+    if (state == SOLIS_WIFI_CONNECTED) {
+        show(PAGE_WIFI);
+    } else {
+        lv_label_set_text(join.status, "Couldn't join. Check the password and try again.");
+        lv_obj_set_style_text_color(join.status, lv_color_hex(DANGER_COLOR), 0);
+    }
+}
+
+/* "30 seconds", "1 minute", "Never". */
+static const char *timeout_name(int seconds, char *out, size_t size)
+{
+    if (seconds == 0) {
+        snprintf(out, size, "Never");
+    } else if (seconds % 60 == 0) {
+        snprintf(out, size, "%d minute%s", seconds / 60, seconds == 60 ? "" : "s");
+    } else {
+        snprintf(out, size, "%d seconds", seconds);
+    }
+    return out;
+}
+
+static void on_brightness(lv_event_t *e)
+{
+    lv_obj_t *slider = lv_event_get_target(e);
+    int value = lv_slider_get_value(slider);
+    /* Apply while dragging; save once, on release, to spare the flash. */
+    bool released = lv_event_get_code(e) == LV_EVENT_RELEASED;
+    solis_settings_set_brightness(value, released);
+    lv_label_set_text_fmt(brightness_value, "%d%%", value);
+}
+
+static void on_raise_to_wake(lv_event_t *e)
+{
+    solis_settings_set_raise_to_wake(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+
+static void display_page(void)
+{
+    header("Display", true);
+    lv_obj_t *column = list();
+
+    caption(column, "Brightness");
+    lv_obj_t *c = card(column);
+    lv_obj_t *top = row(c, SOLIS_ICON_SUN, 0xFF9F0A, "Screen brightness", "", false);
+    brightness_value = lv_obj_get_child(top, -1);
+    lv_label_set_text_fmt(brightness_value, "%d%%", solis_settings_brightness());
+
+    slider_row(c, SOLIS_ICON_SUN_DIM, SOLIS_ICON_SUN, 5, 100, solis_settings_brightness(), on_brightness);
+
+    caption(column, "Screen");
+    char after[24];
+    lv_obj_t *screen_card = card(column);
+    nav_row(screen_card, PAGE_SCREEN_TIMEOUT, SOLIS_ICON_MOON_STARS, 0x5E5CE6, "Turn off after",
+            timeout_name(solis_settings_screen_timeout(), after, sizeof after));
+    switch_in(row(screen_card, SOLIS_ICON_HAND_WAVING, 0x30D158, "Raise to wake", NULL, false),
+              solis_settings_raise_to_wake(), on_raise_to_wake);
+    note(column, "A press of the power button turns the screen off and on, like a phone's side button. A tap, "
+                 "or raising the watch to look at it, also turns it on.");
+
+    caption(column, "Appearance");
+    lv_obj_t *appearance = card(column);
+    row(appearance, SOLIS_ICON_MOON, 0x5E5CE6, "Theme", "Dark", false);
+}
+
+static void on_screen_timeout(lv_event_t *e)
+{
+    solis_settings_set_screen_timeout((int)(intptr_t)lv_event_get_user_data(e));
+    show(PAGE_SCREEN_TIMEOUT); /* redraw with the new tick */
+}
+
+static void screen_timeout_page(void)
+{
+    header("Turn off after", true);
+    lv_obj_t *column = list();
+    lv_obj_t *options = card(column);
+    for (size_t i = 0; i < solis_screen_timeout_count; i++) {
+        int seconds = solis_screen_timeouts[i];
+        char name[24];
+        lv_obj_t *r = row(options, NULL, 0, timeout_name(seconds, name, sizeof name), NULL, false);
+        if (seconds == solis_settings_screen_timeout()) {
+            text(r, SOLIS_ICON_CHECK, &solis_icons_24, ACCENT_COLOR);
+        }
+        tap_row(r, on_screen_timeout, (void *)(intptr_t)seconds);
+    }
+    note(column, "With no touch or button press for this long, the screen turns off. Everything keeps running.");
+}
+
+static void on_time_zone(lv_event_t *e)
+{
+    solis_settings_set_time_zone((size_t)(intptr_t)lv_event_get_user_data(e));
+    show(PAGE_TIME_ZONE); /* redraw with the new tick */
+}
+
+static void time_zone_page(void)
+{
+    header("Time zone", true);
+    lv_obj_t *column = list();
+
+    const solis_time_zone_t *now = &solis_time_zones[solis_settings_time_zone()];
+    caption(column, "Current");
+    lv_obj_t *current_card = card(column);
+    row(current_card, SOLIS_ICON_GLOBE, 0x30D158, now->name, NULL, false);
+    solis_status_t st;
+    solis_platform_status(&st);
+    char clock[24] = "Not set";
+    if (st.time_valid) {
+        lv_snprintf(clock, sizeof clock, "%02d:%02d", st.hour, st.minute);
+    }
+    row(current_card, NULL, 0, "Local time", clock, false);
+
+    caption(column, "Common time zones");
+    lv_obj_t *options = card(column);
+    for (size_t i = 0; i < solis_time_zone_count; i++) {
+        bool selected = i == solis_settings_time_zone();
+        lv_obj_t *r = row(options, NULL, 0, solis_time_zones[i].name, NULL, false);
+        if (selected) {
+            text(r, SOLIS_ICON_CHECK, &solis_icons_24, ACCENT_COLOR);
+        }
+        tap_row(r, on_time_zone, (void *)(intptr_t)i);
+    }
+}
+
+/* ---- navigation ---- */
+
+/* What a page shows that can change while it's open, as text: the page is
+ * redrawn when this changes. Only the list and Wi-Fi pages change by
+ * themselves (a scan finishing, a join succeeding). */
+static void describe(page_t which, char *out, size_t size)
+{
+    out[0] = '\0';
+    char ssid[SOLIS_WIFI_SSID_MAX + 1] = "", saved[SOLIS_WIFI_SSID_MAX + 1] = "";
+    if (which == PAGE_HOME) {
+        snprintf(out, size, "%s", wifi_summary(ssid, sizeof ssid));
+    } else if (which == PAGE_WIFI_PHONE) {
+        uint32_t color;
+        portal_progress(out, size, &color);
+        if (!solis_settings_portal()) {
+            snprintf(out, size, "stopped");
+        }
+    } else if (which == PAGE_WIFI) {
+        solis_wifi_state_t state = solis_platform_wifi_state(ssid, sizeof ssid);
+        solis_settings_wifi_saved(saved, sizeof saved);
+        size_t n = (size_t)snprintf(out, size, "%d|%d|%d|%s|%s", solis_settings_wifi_enabled(), (int)state,
+                                    solis_platform_wifi_scanning(), ssid, saved);
+        solis_wifi_network_t found[MAX_NETWORKS];
+        int count = solis_platform_wifi_networks(found, MAX_NETWORKS);
+        for (int i = 0; i < count && n < size; i++) {
+            /* Signal bars, not raw dBm: those wobble on every scan. */
+            n += (size_t)snprintf(out + n, size - n, "|%s%d", found[i].ssid,
+                                  found[i].rssi > -60 ? 3 : found[i].rssi > -70 ? 2 : 1);
+        }
+    }
+}
+
+static void refresh(lv_timer_t *timer)
+{
+    (void)timer;
+    if (current == PAGE_WIFI_JOIN) {
+        join_progress();
+        return;
+    }
+    if (current == PAGE_WIFI_PHONE && !solis_settings_portal() && strcmp(shown, "stopped") != 0) {
+        show(PAGE_WIFI); /* closed by itself: joined, or timed out */
+        return;
+    }
+    char now[sizeof shown];
+    describe(current, now, sizeof now);
+    if (strcmp(now, shown) != 0) {
+        show(current);
+    }
+}
+
+static void start_refresh(void)
+{
+    if (!refresh_timer) {
+        refresh_timer = lv_timer_create(refresh, REFRESH_MS, NULL);
+    }
+}
+
+static void stop_refresh(void)
+{
+    if (refresh_timer) {
+        lv_timer_delete(refresh_timer);
+        refresh_timer = NULL;
+    }
+}
+
+static void show(page_t which)
+{
+    /* Redrawing the same page keeps its place in the list. */
+    int32_t scroll = page && column_now && which == current ? lv_obj_get_scroll_y(column_now) : 0;
+    if (page && current == PAGE_WIFI_PHONE && which != PAGE_WIFI_PHONE) {
+        solis_settings_portal_stop(); /* the hotspot lives only while its page is shown */
+    }
+    if (page) {
+        lv_obj_delete_async(page); /* we may be inside one of its events */
+        lv_obj_add_flag(page, LV_OBJ_FLAG_HIDDEN);
+    }
+    current = which;
+    brightness_value = volume_value = NULL;
+    column_now = NULL;
+    join.password = join.status = NULL;
+    page = box(screen);
+    lv_obj_set_size(page, LV_PCT(100), LV_PCT(100));
+    switch (which) {
+    case PAGE_HOME:
+        home_page();
+        break;
+    case PAGE_DEVICE:
+        device_page();
+        break;
+    case PAGE_WIFI:
+        wifi_page();
+        break;
+    case PAGE_WIFI_JOIN:
+        join_page();
+        break;
+    case PAGE_WIFI_PHONE:
+        phone_page();
+        break;
+    case PAGE_SOUND:
+        sound_page();
+        break;
+    case PAGE_DISPLAY:
+        display_page();
+        break;
+    case PAGE_TIME_ZONE:
+        time_zone_page();
+        break;
+    case PAGE_SCREEN_TIMEOUT:
+        screen_timeout_page();
+        break;
+    }
+    describe(which, shown, sizeof shown);
+    if (scroll && column_now) {
+        lv_obj_update_layout(page);
+        lv_obj_scroll_to_y(column_now, scroll, LV_ANIM_OFF);
+    }
+}
+
+static void create(lv_obj_t *app_screen)
+{
+    screen = app_screen;
+    lv_obj_set_style_bg_color(screen, lv_color_hex(BG_COLOR), 0);
+    page = NULL;
+    show(PAGE_HOME);
+    start_refresh();
+}
+
+static void destroy(void)
+{
+    stop_refresh();
+    solis_settings_portal_stop();
+    screen = page = column_now = brightness_value = volume_value = NULL; /* deleted with the screen */
+    join.password = join.status = NULL;
+}
+
+static void on_pause(void)
+{
+    stop_refresh();
+    solis_settings_portal_stop(); /* not left running behind another app */
+}
+
+/* Coming back: values may have changed (another app, a reboot), so redraw.
+ * The password and phone setup pages start over: no half-typed password, and
+ * no hotspot left running while away. */
+static void on_resume(void)
+{
+    show(current == PAGE_WIFI_JOIN || current == PAGE_WIFI_PHONE ? PAGE_WIFI : current);
+    start_refresh();
+}
+
+/* The back gesture: from a page to the one above it; from the list, out of the app. */
+static bool back(void)
+{
+    if (current == PAGE_HOME) {
+        return false;
+    }
+    show(parent_of(current));
+    return true;
+}
+
+const solis_app_t settings_app = {
+    .id = "settings",
+    .name = "Settings",
+    .icon = SOLIS_ICON_GEAR,
+    .color = 0x8E8E93,
+    .create = create,
+    .destroy = destroy,
+    .pause = on_pause,
+    .resume = on_resume,
+    .back = back,
+};

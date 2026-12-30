@@ -1,0 +1,355 @@
+<!doctype html>
+<!--
+  The Solis Wi-Fi setup page, served by the watch's setup hotspot (see
+  solis_portal.c). Styled after iOS Settings: inset grouped lists, a large
+  title, a sheet for the password, the system font and colours, light and dark.
+
+  Embedded into the firmware and the simulator at build time (embed.cmake), so
+  this file is the source: edit it here. Keep it self-contained (no external
+  files: the phone has no internet while it's on the hotspot).
+
+  Network names come from anyone nearby: they only ever go into the page with
+  textContent, never as HTML.
+-->
+<html lang=en>
+<head>
+<meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name=color-scheme content="light dark">
+<meta name=theme-color content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name=theme-color content="#000000" media="(prefers-color-scheme: dark)">
+<title>Solis Wi-Fi setup</title>
+<style>
+:root {
+  /* iOS system colours, light */
+  --bg: #f2f2f7; --cell: #fff; --label: #000; --secondary: rgba(60,60,67,.6);
+  --tertiary: rgba(60,60,67,.3); --separator: rgba(60,60,67,.29); --press: #d1d1d6;
+  --tint: #007aff; --red: #ff3b30; --green: #34c759;
+  --bar: rgba(249,249,249,.94); --switch-off: #e9e9eb;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000; --cell: #1c1c1e; --label: #fff; --secondary: rgba(235,235,245,.6);
+    --tertiary: rgba(235,235,245,.3); --separator: rgba(84,84,88,.65); --press: #3a3a3c;
+    --tint: #0a84ff; --red: #ff453a; --green: #30d158;
+    --bar: rgba(29,29,31,.94); --switch-off: #39393d;
+  }
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--label);
+  font: 17px/1.29 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  letter-spacing: -.41px; -webkit-font-smoothing: antialiased;
+}
+[hidden] { display: none !important; }
+button, input { font: inherit; letter-spacing: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; }
+.view {
+  max-width: 600px; margin: 0 auto;
+  padding: 0 max(16px, env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+
+/* Large title */
+h1 { font-size: 34px; line-height: 41px; font-weight: 700; letter-spacing: .37px; margin: calc(52px + env(safe-area-inset-top)) 0 6px 0; padding: 0 4px; }
+.lead { color: var(--secondary); margin: 0 4px 22px; }
+
+/* Inset grouped lists */
+.head {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 13px; line-height: 18px; letter-spacing: -.08px; text-transform: uppercase;
+  color: var(--secondary); padding: 0 16px 7px;
+}
+.group { list-style: none; margin: 0 0 35px; padding: 0; background: var(--cell); border-radius: 10px; overflow: hidden; }
+.group > li { position: relative; }
+/* A separator above every visible row that follows a visible row. */
+.group > li:not([hidden]) ~ li:not([hidden])::before {
+  content: ""; position: absolute; top: 0; left: 16px; right: 0;
+  height: 1px; transform: scaleY(.5); transform-origin: top; background: var(--separator);
+}
+.foot { font-size: 13px; line-height: 18px; letter-spacing: -.08px; color: var(--secondary); margin: -28px 16px 35px; }
+.foot.bad { color: var(--red); }
+
+.row {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px;
+  padding: 11px 16px; text-align: left; transition: background-color .2s;
+}
+.row:active { background: var(--press); transition: none; }
+@media (hover: hover) { .row:hover { background: color-mix(in srgb, var(--press) 45%, transparent); } }
+.row:focus-visible, .bar button:focus-visible { outline: 2px solid var(--tint); outline-offset: -2px; border-radius: 10px; }
+.tint { color: var(--tint); }
+.name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.empty { padding: 11px 16px; min-height: 44px; color: var(--secondary); }
+.meta { display: flex; align-items: center; gap: 8px; color: var(--label); }
+.icon { width: 20px; height: 20px; fill: currentColor; flex: none; }
+/* The Wi-Fi and lock symbols are cropped to their outlines (portal_sprite.py),
+   so the same height here is the same height on screen. Widths keep each
+   icon's shape: 960:768 and 768:864. */
+.icon.wifi { width: 18.75px; height: 15px; }
+.icon.lock { width: 13.33px; height: 15px; }
+.check { width: 20px; height: 20px; fill: var(--tint); flex: none; }
+
+/* Fields, as in iOS forms */
+.field { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 16px; }
+.field label { flex: none; width: 92px; }
+.field input:not([type=checkbox]) {
+  flex: 1; min-width: 0; height: 44px; border: 0; background: none; outline: none; padding: 0;
+}
+.field input::placeholder { color: var(--tertiary); }
+.field .grow { flex: 1; }
+
+/* The iOS switch */
+.switch {
+  appearance: none; -webkit-appearance: none; flex: none; margin: 0; position: relative;
+  width: 51px; height: 31px; border-radius: 16px; background: var(--switch-off);
+  transition: background-color .25s; cursor: pointer;
+}
+.switch::before {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%;
+  background: #fff; box-shadow: 0 3px 8px rgba(0,0,0,.15), 0 3px 1px rgba(0,0,0,.06);
+  transition: transform .25s cubic-bezier(.3,.7,.4,1);
+}
+.switch:checked { background: var(--green); }
+.switch:checked::before { transform: translateX(20px); }
+.switch:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
+
+/* The sheet's bar */
+.bar {
+  position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+  min-height: 44px; padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));
+  margin: 0 calc(-1 * max(16px, env(safe-area-inset-right))) 0 calc(-1 * max(16px, env(safe-area-inset-left)));
+  background: var(--bar); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+  box-shadow: 0 .5px 0 var(--separator);
+}
+.bar h2 { font-size: 17px; font-weight: 600; margin: 0; text-align: center; white-space: nowrap; }
+.bar button { color: var(--tint); padding: 11px 8px; min-height: 44px; }
+.bar button:disabled { color: var(--tertiary); cursor: default; }
+.bar .end { justify-self: end; display: flex; align-items: center; }
+.bar .start { justify-self: start; }
+.strong { font-weight: 600; }
+.prompt { text-align: center; color: var(--label); font-size: 15px; line-height: 20px; margin: 24px 16px 22px; }
+
+/* Apple's activity indicator: eight spokes, turning in steps */
+.spinner { width: 16px; height: 16px; fill: var(--secondary); animation: spin .8s steps(8) infinite; flex: none; }
+.bar .spinner { width: 20px; height: 20px; margin: 0 14px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Done */
+.done { text-align: center; padding-top: calc(18vh + env(safe-area-inset-top)); }
+.done .big { width: 72px; height: 72px; fill: var(--green); }
+.done h1 { margin: 14px 0 8px; }
+.done p { color: var(--secondary); margin: 0 auto; max-width: 340px; }
+.done b { color: var(--label); font-weight: 600; }
+
+#join { animation: rise .35s cubic-bezier(.2,.8,.2,1); }
+@keyframes rise { from { transform: translateY(24px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  #join, .spinner, .switch, .switch::before { animation: none; transition: none; }
+}
+@media (min-width: 700px) {
+  h1 { margin-top: calc(72px + env(safe-area-inset-top)); }
+}
+</style>
+</head>
+<body>
+<svg width=0 height=0 style="position:absolute" aria-hidden=true>
+<!-- phosphor:begin (generated by tools/icons/portal_sprite.py; Phosphor, MIT) -->
+<symbol id=wifi-high-fill viewBox="32 128 960 768"><path d="M977.4 371.2l-416 501.72c-11.772 14.144-29.381 23.081-49.078 23.081-0.113 0-0.226-0-0.339-0.001l0.017 0c-0.048 0-0.105 0-0.162 0-19.697 0-37.306-8.937-48.994-22.977l-0.083-0.103-416.16-501.72c-9.080-10.791-14.597-24.841-14.597-40.18 0-2.601 0.159-5.165 0.467-7.682l-0.030 0.302c2.145-17.719 11.284-32.966 24.528-43.128l0.152-0.112c123.997-95.105 281.343-152.405 452.071-152.405 0.987 0 1.974 0.002 2.961 0.006l-0.152-0c0.834-0.003 1.821-0.005 2.809-0.005 170.729 0 328.074 57.3 453.854 153.718l-1.783-1.312c13.396 10.274 22.535 25.521 24.65 42.934l0.030 0.306c0.278 2.215 0.437 4.779 0.437 7.38 0 15.339-5.517 29.389-14.675 40.275l0.078-0.095z"/></symbol>
+<symbol id=wifi-medium-fill viewBox="32 128 960 768"><path d="M991.56 323.64c-2.145-17.719-11.284-32.966-24.528-43.128l-0.152-0.112c-123.997-95.105-281.343-152.405-452.071-152.405-0.987 0-1.974 0.002-2.961 0.006l0.152-0c-0.834-0.003-1.821-0.005-2.809-0.005-170.729 0-328.074 57.3-453.854 153.718l1.783-1.312c-13.396 10.274-22.535 25.521-24.65 42.934l-0.030 0.306c-0.278 2.215-0.437 4.779-0.437 7.38 0 15.339 5.517 29.389 14.675 40.275l-0.078-0.095 416 501.72c11.772 14.144 29.381 23.081 49.078 23.081 0.113 0 0.226-0 0.339-0.001l-0.017 0c0.048 0 0.105 0 0.162 0 19.697 0 37.306-8.937 48.994-22.977l0.083-0.103 416-501.72c9.165-10.817 14.737-24.931 14.737-40.347 0-2.542-0.151-5.048-0.446-7.51l0.029 0.297zM804.48 479.4c-80.878-59.615-182.499-95.411-292.48-95.411s-211.602 35.796-293.848 96.373l1.368-0.962-123.16-148.44c113.319-86.725 257.033-138.965 412.948-138.965 0.946 0 1.892 0.002 2.838 0.006l-0.146-0c0.799-0.003 1.745-0.005 2.692-0.005 155.915 0 299.629 52.24 414.593 140.173l-1.644-1.207z"/></symbol>
+<symbol id=wifi-low-fill viewBox="32 128 960 768"><path d="M991.56 323.64c-2.145-17.719-11.284-32.966-24.528-43.128l-0.152-0.112c-123.997-95.105-281.343-152.405-452.071-152.405-0.987 0-1.974 0.002-2.961 0.006l0.152-0c-0.834-0.003-1.821-0.005-2.809-0.005-170.729 0-328.074 57.3-453.854 153.718l1.783-1.312c-13.396 10.274-22.535 25.521-24.65 42.934l-0.030 0.306c-0.278 2.215-0.437 4.779-0.437 7.38 0 15.339 5.517 29.389 14.675 40.275l-0.078-0.095 416 501.72c11.772 14.144 29.381 23.081 49.078 23.081 0.113 0 0.226-0 0.339-0.001l-0.017 0c0.048 0 0.105 0 0.162 0 19.697 0 37.306-8.937 48.994-22.977l0.083-0.103 416-501.72c9.165-10.817 14.737-24.931 14.737-40.347 0-2.542-0.151-5.048-0.446-7.51l0.029 0.297zM681.48 627.64c-47.552-32.39-106.259-51.716-169.48-51.716s-121.928 19.327-170.535 52.394l1.055-0.677-246.16-296.68c113.319-86.725 257.033-138.965 412.948-138.965 0.946 0 1.892 0.002 2.838 0.006l-0.146-0c0.799-0.003 1.745-0.005 2.692-0.005 155.915 0 299.629 52.24 414.593 140.173l-1.644-1.207z"/></symbol>
+<symbol id=lock-simple-fill viewBox="128 32 768 864"><path d="M832 320h-128v-96c0-106.039-85.961-192-192-192s-192 85.961-192 192v0 96h-128c-35.346 0-64 28.654-64 64v0 448c0 35.346 28.654 64 64 64v0h640c35.346 0 64-28.654 64-64v0-448c0-35.346-28.654-64-64-64v0zM384 224c0-70.692 57.308-128 128-128s128 57.308 128 128v0 96h-256z"/></symbol>
+<symbol id=check-circle-fill viewBox="0 0 1024 1024"><path d="M512 96c-229.75 0-416 186.25-416 416s186.25 416 416 416c229.75 0 416-186.25 416-416v0c-0.25-229.65-186.35-415.75-415.976-416l-0.024-0zM694.64 438.64l-224 224c-5.792 5.798-13.797 9.385-22.64 9.385s-16.848-3.587-22.64-9.385l-0-0-96-96c-5.794-5.794-9.378-13.799-9.378-22.64 0-17.683 14.335-32.018 32.018-32.018 8.841 0 16.846 3.584 22.64 9.378l73.36 73.4 201.36-201.4c5.794-5.794 13.799-9.378 22.64-9.378 17.683 0 32.018 14.335 32.018 32.018 0 8.841-3.584 16.846-9.378 22.64l0-0z"/></symbol>
+<symbol id=check-bold viewBox="0 0 1024 1024"><path d="M929.96 321.96l-512 512c-8.692 8.721-20.716 14.118-34 14.118s-25.308-5.396-33.999-14.116l-0.001-0.001-224-224c-8.701-8.701-14.083-20.722-14.083-34 0-26.556 21.528-48.083 48.083-48.083 13.278 0 25.299 5.382 34 14.083l190.040 190.040 478.040-477.96c8.701-8.701 20.722-14.083 34-14.083 26.556 0 48.083 21.528 48.083 48.083 0 13.278-5.382 25.299-14.083 34l0-0z"/></symbol>
+<!-- phosphor:end -->
+<symbol id=spinner viewBox="0 0 24 24">
+  <rect x=11 y=1.5 width=2 height=6 rx=1 opacity=1 />
+  <rect x=11 y=1.5 width=2 height=6 rx=1 opacity=.3 transform="rotate(45 12 12)" />
+  <rect x=11 y=1.5 width=2 height=6 rx=1 opacity=.3 transform="rotate(90 12 12)" />
+  <rect x=11 y=1.5 width=2 height=6 rx=1 opacity=.3 transform="rotate(135 12 12)" />
+  <rect x=11 y=1.5 width=2 height=6 rx=1 opacity=.3 transform="rotate(180 12 12)" />
+  <rect x=11 y=1.5 width=2 height=6 rx=1 opacity=.45 transform="rotate(225 12 12)" />
+  <rect x=11 y=1.5 width=2 height=6 rx=1 opacity=.6 transform="rotate(270 12 12)" />
+  <rect x=11 y=1.5 width=2 height=6 rx=1 opacity=.8 transform="rotate(315 12 12)" />
+</symbol>
+</svg>
+
+<main id=pick class=view>
+  <h1>Wi-Fi</h1>
+  <p class=lead>Choose a network for your Solis watch.</p>
+  <div class=head><span>Networks</span><svg id=searching class=spinner aria-label="Searching"><use href="#spinner"/></svg></div>
+  <ul id=list class=group aria-live=polite></ul>
+  <ul class=group>
+    <li><button id=other class=row>Other&hellip;</button></li>
+    <li><button id=again class="row tint">Search Again</button></li>
+  </ul>
+</main>
+
+<form id=join class=view hidden autocomplete=off>
+  <nav class=bar>
+    <button type=button id=cancel class=start>Cancel</button>
+    <h2 id=title>Enter Password</h2>
+    <span class=end>
+      <button type=submit id=go class=strong disabled>Join</button>
+      <svg id=joining class=spinner hidden aria-label="Joining"><use href="#spinner"/></svg>
+    </span>
+  </nav>
+  <p id=prompt class=prompt></p>
+  <ul id=fields class=group>
+    <li id=ssidrow class=field><label for=ssid>Name</label><input id=ssid maxlength=32 placeholder="Network Name" autocapitalize=none autocorrect=off spellcheck=false></li>
+    <li id=pwrow class=field><label for=pw>Password</label><input id=pw type=password maxlength=63 autocapitalize=none autocorrect=off spellcheck=false></li>
+  </ul>
+  <ul id=options class=group>
+    <li class=field><label for=show class=grow>Show Password</label><input id=show type=checkbox class=switch role=switch></li>
+  </ul>
+  <p id=msg class=foot role=status aria-live=polite></p>
+</form>
+
+<main id=done class="view done" hidden>
+  <svg class=big aria-hidden=true><use href="#check-circle-fill"/></svg>
+  <h1>Connected</h1>
+  <p>Your watch joined <b id=joined></b> and will remember it. Its setup network closes in a few seconds, and your phone goes back to its usual Wi-Fi.</p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id), SVG = 'http://www.w3.org/2000/svg';
+let wanted = '', needsPassword = true, busy = false;
+
+function icon(name, cls) {
+  const s = document.createElementNS(SVG, 'svg'), u = document.createElementNS(SVG, 'use');
+  u.setAttribute('href', '#' + name);
+  s.setAttribute('class', cls || 'icon');
+  s.setAttribute('aria-hidden', 'true');
+  s.append(u);
+  return s;
+}
+function strength(r) { return r > -60 ? 'high' : r > -70 ? 'medium' : 'low'; }
+async function get(url) { return (await fetch(url, {cache: 'no-store'})).json(); }
+function show(view) {
+  for (const id of ['pick', 'join', 'done']) $(id).hidden = id !== view;
+  window.scrollTo(0, 0);
+}
+/* toggleAttribute, not .hidden: the spinners are SVG, which has no .hidden property. */
+function hide(el, hidden) { el.toggleAttribute('hidden', hidden); }
+function msg(text, bad) { $('msg').textContent = text; $('msg').className = 'foot' + (bad ? ' bad' : ''); }
+
+function render(d, current) {
+  hide($('searching'), !d.scanning);
+  const ul = $('list');
+  ul.textContent = '';
+  if (!d.networks.length) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.textContent = d.scanning ? 'Searching…' : 'No networks found';
+    ul.append(li);
+  }
+  for (const n of d.networks) {
+    const li = document.createElement('li'), b = document.createElement('button');
+    const name = document.createElement('span'), meta = document.createElement('span');
+    b.className = 'row';
+    name.className = 'name';
+    name.textContent = n.ssid;
+    meta.className = 'meta';
+    if (n.secure) meta.append(icon('lock-simple-fill', 'icon lock'));
+    meta.append(icon('wifi-' + strength(n.rssi) + '-fill', 'icon wifi'));
+    if (n.ssid === current) b.append(icon('check-bold', 'check'));
+    b.append(name, meta);
+    b.setAttribute('aria-label', n.ssid + (n.ssid === current ? ', connected' : '') + (n.secure ? ', secured' : '') +
+      ', ' + {high: 'strong', medium: 'good', low: 'weak'}[strength(n.rssi)] + ' signal');
+    b.onclick = () => choose(n.ssid, n.secure);
+    li.append(b);
+    ul.append(li);
+  }
+}
+async function load() {
+  try {
+    const [d, s] = await Promise.all([get('/networks'), get('/status')]);
+    render(d, s.state === 'connected' ? s.ssid : '');
+    if (d.scanning) setTimeout(load, 1000);
+  } catch (e) { setTimeout(load, 2000); }
+}
+
+function update() {
+  const name = $('ssid').value, pw = $('pw').value;
+  const pwOk = needsPassword ? pw.length >= 8 : pw.length === 0 || pw.length >= 8;
+  $('go').disabled = busy || !name || !pwOk;
+  $('ssid').readOnly = $('pw').readOnly = busy;
+}
+function choose(ssid, secure) {
+  const other = ssid === '';
+  wanted = ssid;
+  needsPassword = secure && !other; /* "Other": blank means an open network */
+  busy = false;
+  $('title').textContent = other ? 'Other Network' : 'Enter Password';
+  $('prompt').textContent = other ? 'Enter the name and password of the network.'
+                                  : 'Enter the password for “' + ssid + '”';
+  $('ssidrow').hidden = !other;
+  $('ssid').value = ssid;
+  $('pw').value = '';
+  $('pw').placeholder = needsPassword ? 'Required' : 'Optional';
+  $('pw').type = 'password';
+  $('show').checked = false;
+  $('fields').hidden = $('options').hidden = false;
+  $('go').hidden = false;
+  hide($('joining'), true);
+  msg(other ? 'Leave the password empty for an open network.' : '');
+  update();
+  show('join');
+  if (!other && !secure) { submit(); return; } /* open networks join at once, as on iPhone */
+  setTimeout(() => (other ? $('ssid') : $('pw')).focus(), 60);
+}
+function fail(text) {
+  busy = false;
+  $('go').hidden = false;
+  hide($('joining'), true);
+  $('fields').hidden = $('options').hidden = false;
+  update();
+  msg(text, true);
+}
+async function submit() {
+  const ssid = $('ssid').value, password = $('pw').value;
+  wanted = ssid;
+  busy = true;
+  update();
+  $('go').hidden = true;
+  hide($('joining'), false);
+  if (!password) $('fields').hidden = $('options').hidden = true;
+  $('prompt').textContent = 'Joining “' + ssid + '”…';
+  msg('');
+  try {
+    const r = await fetch('/join', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+                                    body: new URLSearchParams({ssid, password})});
+    const d = await r.json();
+    if (!r.ok) { fail(d.error); return; }
+    setTimeout(poll, 1000);
+  } catch (e) {
+    fail('Couldn’t reach the watch. Make sure this phone is still on its network.');
+  }
+}
+async function poll() {
+  try {
+    const s = await get('/status');
+    if (s.ssid === wanted && s.state === 'connected') { $('joined').textContent = wanted; show('done'); return; }
+    if (s.ssid === wanted && s.state === 'failed') {
+      $('prompt').textContent = 'Enter the password for “' + wanted + '”';
+      fail('Couldn’t join “' + wanted + '”. Check the password and try again.');
+      return;
+    }
+  } catch (e) { /* the hotspot moves channel while the watch joins: keep asking */ }
+  setTimeout(poll, 1000);
+}
+
+$('ssid').oninput = $('pw').oninput = update;
+$('show').onchange = () => { $('pw').type = $('show').checked ? 'text' : 'password'; };
+$('join').onsubmit = e => { e.preventDefault(); if (!$('go').disabled) submit(); };
+$('cancel').onclick = () => { show('pick'); load(); };
+document.onkeydown = e => { if (e.key === 'Escape' && !$('join').hidden) $('cancel').onclick(); };
+$('other').onclick = () => choose('', false);
+$('again').onclick = async () => {
+  hide($('searching'), false);
+  await fetch('/scan', {method: 'POST'}).catch(() => {});
+  setTimeout(load, 500);
+};
+load();
+</script>
+</body>
+</html>

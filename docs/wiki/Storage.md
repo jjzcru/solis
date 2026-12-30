@@ -42,6 +42,25 @@ NVS, ESP-IDF's key-value store, in the `nvs` partition (24 KB, room for several 
 
 `simulator/store.c` keeps a table in memory and saves it to `<build>/solis-store.txt` after every change, through a temporary file and a rename so a crash never leaves half a file. It follows NVS's rules. The file is plain text (`namespace`, `key`, type, value; bytes in hex), so you can read, edit or delete it. Both `solis_sim` and `solis_sim_hot` use it, and it survives [hot reloads](Hot-Reload.md) because it's host code. Tests use memory only (`sim_store_open(NULL)`).
 
+## System settings
+
+`ui/include/solis_settings.h` holds the settings the Settings app changes, in the `settings` namespace:
+
+| Setting | Key | Default |
+| --- | --- | --- |
+| Brightness, 1–100 % | `settings`/`brightness` (integer) | 70 |
+| Time zone, a POSIX TZ string | `settings`/`tz` (string) | `UTC0` |
+| Screen timeout, seconds (0 never) | `settings`/`timeout` (integer) | 30 |
+| Raise to wake | `settings`/`raise` (integer, 0 or 1) | 1 |
+| Volume, 0–100 % | `settings`/`volume` (integer) | 60 |
+| Muted | `settings`/`mute` (integer, 0 or 1) | 0 |
+| Wi-Fi on | `settings`/`wifi_on` (integer, 0 or 1) | 0 |
+| The saved network | `settings`/`wifi_ssid`, `settings`/`wifi_pass` (strings) | none |
+
+`solis_settings_apply()` loads and applies them at startup, from `solis_ui_init()`, before anything is drawn. `solis_settings_set_brightness(percent, save)` applies at once and saves only when asked: the Display page's slider applies while dragging and saves on release. `solis_settings_set_time_zone(index)` picks from `solis_time_zones[]` (ESP-Brookesia's list plus London, US Central and Panama) and saves. Volume works like brightness; muting keeps the volume to come back to.
+
+Wi-Fi keeps one saved network, whether it was typed on the watch or sent from a phone through the setup hotspot (Settings → Wi-Fi → Set up from phone). Like ESP-Brookesia, a network is saved only after joining it succeeds, so a mistyped password never replaces a working one. At startup, if Wi-Fi was on, it turns on and rejoins the saved network. The password is stored as plain text in NVS, as ESP-IDF itself does unless NVS encryption is turned on.
+
 ## Larger data
 
 History and logs belong in a filesystem partition (LittleFS) or a time-series store (FlashDB), not NVS. Neither exists yet; there's 23 MB of unused flash for them (see [Board and Firmware](Board-and-Firmware.md)).

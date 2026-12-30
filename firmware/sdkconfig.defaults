@@ -12,6 +12,7 @@ CONFIG_SPIRAM_SPEED_80M=y
 # Logs over the USB-C port
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 
+CONFIG_LV_FONT_MONTSERRAT_24=y
 CONFIG_LV_FONT_MONTSERRAT_28=y
 CONFIG_LV_FONT_MONTSERRAT_16=y
 CONFIG_LV_FONT_MONTSERRAT_48=y
@@ -21,3 +22,10 @@ CONFIG_LV_FONT_MONTSERRAT_48=y
 # far too small, so use malloc, which puts large blocks in PSRAM.
 CONFIG_LV_USE_CLIB_MALLOC=y
 CONFIG_LV_USE_SNAPSHOT=y
+
+# Wi-Fi setup from a phone (Settings -> Wi-Fi -> Set up from phone): a hotspot
+# with a captive portal. The web server and the DNS server need more sockets
+# than the default 10.
+CONFIG_LWIP_MAX_SOCKETS=16
+# The QR code that joins the hotspot.
+CONFIG_LV_USE_QRCODE=y

@@ -33,7 +33,7 @@ The **BOOT** button reaches the UI as `solis_ui_button(SOLIS_BUTTON_BOOT, press)
 | `SOLIS_PRESS_DOUBLE` | After the second press's release |
 | `SOLIS_PRESS_LONG` | After 1.5 s, while still held |
 
-A click and a double click never both happen. The open app's `button` hook gets the press first (return `true` if used); otherwise the launcher handles it: a click goes home, a double click opens recents. Counter uses click to count and long press to reset, and leaves double clicks to the launcher.
+A click and a double click never both happen. The open app's `button` hook gets the press first (return `true` if used); otherwise the launcher handles it: a click goes home, a double click opens recents. Counter uses click to count and long press to reset, and leaves double clicks to the launcher. While the screen is off, a BOOT press only turns it on.
 
 ### On the board
 
@@ -45,6 +45,35 @@ The component calls back from the `esp_timer` task, whose stack is 3.5 KB. Handl
 
 The **B** key, with the same timing rules, in `simulator/main.c`.
 
-### PWR
+### PWR: the screen off and on
 
-Not wired up. It's connected to the AXP2101 power chip, not a GPIO, so it needs a driver for that chip (which the battery level needs too). Holding it is also how the chip powers the board off.
+**PWR** is the power button. A click turns the screen off and on, like a phone's side button; it reaches the UI as `solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK)`, and apps never see it. Holding it for several seconds powers the board off: the power chip does that itself, whatever the software does.
+
+PWR is wired to the AXP2101 power chip, not a GPIO. `firmware/main/power.c` turns on the chip's power-key interrupt flags (`INTEN2`, `0x41`, bits 3 and 2: short and long press) and a task reads them (`INTSTS2`, `0x49`) ten times a second, clearing what it finds by writing 1s. Those two registers are the driver's only writes, and `write_irq_reg` refuses any other: the chip also makes the supply rails. Presses are handed to the UI like BOOT's, with `lv_async_call` (logged as `PWR: click`). The chip's interrupt pin isn't needed.
+
+In the simulator, the **P** key is PWR.
+
+## The screen off and on
+
+Like locking a phone (`ui/screen/solis_screen.c`, `solis_screen.h`):
+
+| | How |
+| --- | --- |
+| Off | A PWR click, or no touch or button press for the timeout in Settings → Display → **Turn off after** (15 s, 30 s, 1 min, 5 min, Never; 30 s by default) |
+| On | A PWR click, a BOOT press, a tap, or **raising the watch** to look at it (Settings → Display → **Raise to wake**, on by default). The waking press or tap only wakes: it doesn't reach the app underneath |
+
+While it's off, everything keeps running (apps, Wi-Fi, the clock) but nothing is drawn: a black cover goes on LVGL's system layer, is drawn once, and then invalidation is switched off (`lv_display_enable_invalidation`), so no change is even recorded. Waking turns it back on and redraws the whole screen. (Pausing LVGL's refresh timer instead doesn't hold: LVGL resumes it by itself on the next change.) On the board, `solis_platform_set_screen_on` also sets the panel's brightness to 0, which turns the AMOLED's light off. The waking tap is ignored until the finger lifts (`lv_indev_wait_release`).
+
+### Raise to wake
+
+While the screen is off (and the option is on), the screen module reads the accelerometer ten times a second. `az` is +1 g with the screen facing up. With the arm hanging, the screen faces sideways (`az` below 0.35); looking at the watch turns it up. So the screen wakes when:
+
+1. it faced sideways (`az` < 0.35), then
+2. within 1.5 s it faces up (`az` > 0.65, with `|ax|` and `|ay|` under 0.75), and
+3. stays facing up for 150 ms.
+
+A watch lying on a table faces up all along and never faced sideways, so it doesn't wake by itself. Only the size of x and y is used, not their sign (one sign is still to be checked on the watch). The thresholds are first guesses, to tune on a wrist.
+
+In the simulator, hold **R** for the arm hanging down; letting go is the raise.
+
+Not yet: putting the panel itself to sleep (the BSP keeps the panel handle private), and light sleep for the chip while the screen is off.

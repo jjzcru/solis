@@ -24,7 +24,14 @@ The rule that keeps this working: **nothing in `ui/` includes ESP-IDF, SDL or OS
 | Function | Board (`firmware/main/`) | Simulator (`simulator/`) |
 | --- | --- | --- |
 | `solis_platform_name()` | `"ESP32-S3"` | `"simulator"` |
-| `solis_platform_status()` | Local time (invalid until something sets the clock); battery and Wi-Fi hidden until there are drivers | The Mac's clock, 80% battery, full Wi-Fi |
+| `solis_platform_status()` | Local time (invalid until something sets the clock); battery level and charging from the AXP2101, read at most every 2 s; Wi-Fi signal bars from the joined network (hidden when Wi-Fi is off) | The Mac's clock, 80% battery, full Wi-Fi |
+| `solis_platform_version()` | `esp_app_get_description()->version` (`git describe` at build time) | `git describe` when CMake configured |
+| `solis_platform_set_brightness()` | `bsp_display_brightness_set` (the panel's own brightness) | A black layer over the window |
+| `solis_platform_set_screen_on()` | The panel's brightness to 0 and back (the BSP keeps the panel handle private, so no panel sleep yet) | Nothing: the UI draws the black itself |
+| `solis_platform_set_time_zone()` | `setenv("TZ")` + `tzset()` | The same |
+| `solis_platform_wifi_*()` | ESP-IDF Wi-Fi as a station; events update state under a lock and the UI polls it, so no Wi-Fi callback runs on the UI's task. Once joined, SNTP sets the clock | Four pretend networks: "Solis Home" (password `solis1234`), "Cafe Libre" (open), two that refuse every password; scans and joins take about a second |
+| `solis_platform_portal_*()` | The setup hotspot (`firmware/main/portal.c`): AP+STA, a WPA2 network named `Solis-` + the end of its MAC with a random password, DHCP option 114, a DNS server that answers every name with the watch (`dns_server.c`, from ESP-IDF's captive portal example), and `esp_http_server` | The same page on `http://localhost:8080`, served from the settings timer (no thread); tests call `sim_portal_request` |
+| `solis_platform_sound_available()`, `_set_volume()`, `_play()` | The ES8311 codec through the BSP; a sound task opens the codec per sound, so the amplifier is off between sounds | The Mac's speakers through SDL (tests count sounds instead) |
 | `solis_platform_memory()` | `heap_caps_get_free_size` / `_total_size` | `false`: the Mac's memory says nothing about the board's |
 | `solis_platform_motion()` | The QMI8658 accelerometer and gyroscope, in screen axes. See [Motion and Buttons](Motion-and-Buttons.md) | A pretend watch tilted and spun with the keyboard |
 | `solis_store_*()` | NVS (`store.c`). See [Storage](Storage.md) | A table saved to `<build>/solis-store.txt` (`store.c`) |
@@ -67,8 +74,8 @@ The root `CMakeLists.txt` only does `add_subdirectory(simulator)`, which does `a
 1. ESP-IDF boots, sets up PSRAM and FreeRTOS, and calls `app_main`.
 2. `store_init()` mounts NVS, before the UI, because apps load their saved state when they open.
 3. `bsp_display_start()` brings up the CO5300 panel and CST9217 touch controller, and starts the task that runs LVGL.
-4. With the display lock held, `solis_ui_init()` starts the launcher.
-5. Brightness, then `buttons_init()` (BOOT) and `motion_init()` (the QMI8658, including measuring the gyroscope's offset). `app_main` returns; from then on everything happens in the LVGL task.
+4. With the display lock held, `solis_ui_init()` applies the saved settings (brightness, time zone) and starts the launcher.
+5. `buttons_init()` (BOOT) and `motion_init()` (the QMI8658, including measuring the gyroscope's offset). `app_main` returns; from then on everything happens in the LVGL task.
 
 **In the simulator** (`simulator/main.c`): opens the store file, creates an SDL window and a mouse input device, starts the UI, draws the round bezel on LVGL's system layer, applies `--app` and `--recents`, then loops on `lv_timer_handler()` and the B key. Everything is on one thread.
 

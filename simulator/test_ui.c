@@ -2,7 +2,13 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <stdlib.h>
+#include <time.h>
+
+#include "sim_platform.h"
 #include "solis_launcher.h"
+#include "solis_screen.h"
+#include "solis_settings.h"
 #include "solis_store.h"
 #include "solis_ui.h"
 #include "src/display/lv_display_private.h"
@@ -10,6 +16,7 @@
 extern const solis_app_t counter_app;
 extern const solis_app_t about_app;
 extern const solis_app_t face_app;
+extern const solis_app_t settings_app;
 
 static uint8_t pixels[SOLIS_SCREEN_SIZE * 40 * 2];
 static uint32_t now_ms;
@@ -18,8 +25,11 @@ static lv_point_t touch_point;
 
 static uint32_t tick(void) { return now_ms; }
 
+static uint32_t flushes; /* how many times something was drawn to the display */
+
 static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *data)
 {
+    flushes++;
     (void)area;
     (void)data;
     lv_display_flush_ready(display);
@@ -121,6 +131,48 @@ static int swipe_card_up(const char *name)
     return 1;
 }
 
+/* The first object of `cls` under `parent`, depth first. */
+static lv_obj_t *find_class(lv_obj_t *parent, const lv_obj_class_t *cls)
+{
+    for (uint32_t i = 0; i < lv_obj_get_child_count(parent); i++) {
+        lv_obj_t *child = lv_obj_get_child(parent, (int32_t)i);
+        if (lv_obj_check_type(child, cls)) {
+            return child;
+        }
+        lv_obj_t *found = find_class(child, cls);
+        if (found) {
+            return found;
+        }
+    }
+    return NULL;
+}
+
+/* Taps the middle of an object. */
+static void tap_obj(lv_obj_t *obj)
+{
+    lv_area_t a;
+    lv_obj_get_coords(obj, &a);
+    tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2);
+}
+
+/* Types a password on the join page and presses the keyboard's check key. */
+static int enter_password(const char *password)
+{
+    lv_obj_t *field = find_class(lv_screen_active(), &lv_textarea_class);
+    lv_obj_t *keys = find_class(lv_screen_active(), &lv_keyboard_class);
+    if (!field || !keys) {
+        return 0;
+    }
+    lv_textarea_set_text(field, password);
+    lv_obj_send_event(keys, LV_EVENT_READY, NULL);
+    return 1;
+}
+
+static int saved_network(char *ssid, size_t size)
+{
+    return solis_store_get_str(SOLIS_SETTINGS_NS, "wifi_ssid", ssid, size);
+}
+
 /* Lets a screen transition finish. */
 static void settle(void) { run_ms(400); }
 
@@ -156,6 +208,11 @@ int main(void)
 
     solis_ui_init();
     settle();
+    /* The screen turns off after 30 s without a touch by default. Most of these
+     * tests wait longer than that in simulated time, so it's off ("Never")
+     * except in the tests of the screen itself. */
+    CHECK(solis_settings_screen_timeout() == SOLIS_SETTINGS_DEFAULT_SCREEN_TIMEOUT);
+    solis_settings_set_screen_timeout(0);
     const uint32_t screens_at_home = screen_count();
     const uint32_t timers_at_home = timer_count();
 
@@ -316,6 +373,156 @@ int main(void)
     solis_launcher_close_all();
     settle();
 
+    /* A PWR click turns the screen off, like a phone's side button: the light
+     * goes off, drawing stops, and the app keeps its place. */
+    solis_launcher_open(&about_app);
+    settle();
+    uint32_t layer_children = lv_obj_get_child_count(lv_layer_sys());
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    CHECK(!solis_screen_is_on() && !sim_screen_on());
+    CHECK(!lv_display_is_invalidation_enabled(NULL));
+    CHECK(solis_launcher_current() == &about_app);
+    /* While it's off, a BOOT press only wakes it: a click doesn't go home. */
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_CLICK);
+    CHECK(solis_screen_is_on() && sim_screen_on());
+    CHECK(lv_display_is_invalidation_enabled(NULL));
+    settle();
+    CHECK(solis_launcher_current() == &about_app);
+    CHECK(lv_obj_get_child_count(lv_layer_sys()) == layer_children); /* nothing left behind */
+    /* A PWR click turns it off and the next one on again. */
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    CHECK(!solis_screen_is_on());
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    CHECK(solis_screen_is_on());
+    CHECK(solis_launcher_current() == &about_app);
+    solis_launcher_close_all();
+    settle();
+    /* PWR never reaches apps: in Counter, its long press doesn't reset the count
+     * (BOOT's would) and its double click doesn't open recents. */
+    CHECK(tap_text("Counter"));
+    settle();
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_CLICK);
+    CHECK(!has_label(lv_screen_active(), "Taps: 0"));
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_LONG);
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_DOUBLE);
+    settle();
+    CHECK(!has_label(lv_screen_active(), "Taps: 0"));
+    CHECK(solis_launcher_current() == &counter_app && !solis_launcher_recents_visible());
+    CHECK(solis_screen_is_on());
+    solis_launcher_close_all();
+    settle();
+
+    /* While it's off nothing is drawn, even with an app animating (Face's eyes
+     * move all the time); on again, the whole screen is redrawn. */
+    solis_launcher_open(&face_app);
+    settle();
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    run_ms(100);
+    uint32_t flushes_off = flushes;
+    run_ms(2000);
+    CHECK(flushes == flushes_off);
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    run_ms(100);
+    CHECK(flushes > flushes_off);
+    solis_launcher_close_all();
+    settle();
+
+    /* A tap wakes it too, and only wakes it: the tap doesn't open the app under it. */
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    CHECK(!solis_screen_is_on());
+    CHECK(tap_text("Counter"));
+    settle();
+    CHECK(solis_screen_is_on() && sim_screen_on());
+    CHECK(solis_launcher_current() == NULL);
+    CHECK(lv_obj_get_child_count(lv_layer_sys()) == layer_children);
+    CHECK(tap_text("Counter")); /* now it does */
+    settle();
+    CHECK(solis_launcher_current() == &counter_app);
+    solis_launcher_close_all();
+    settle();
+
+    /* The timeout: chosen in Display, saved, and the screen turns off after that
+     * long without a touch or a press... */
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("Display & brightness"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Never")); /* as the tests set it */
+    CHECK(tap_text("Turn off after"));
+    settle();
+    CHECK(tap_text("15 seconds"));
+    settle();
+    int32_t timeout_saved = 0;
+    CHECK(solis_store_get_i32(SOLIS_SETTINGS_NS, "timeout", &timeout_saved) && timeout_saved == 15);
+    run_ms(14000);
+    CHECK(solis_screen_is_on());
+    run_ms(1500);
+    CHECK(!solis_screen_is_on());
+    /* ...counting from the last use: a button press starts the wait again... */
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK); /* wakes */
+    run_ms(10000);
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_DOUBLE); /* recents, and counts as use */
+    run_ms(10000);
+    CHECK(solis_screen_is_on());
+    run_ms(6000);
+    CHECK(!solis_screen_is_on());
+    /* ...and "Never" keeps it on. */
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    solis_settings_set_screen_timeout(0);
+    run_ms(10 * 60 * 1000);
+    CHECK(solis_screen_is_on());
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_CLICK); /* out of recents, home */
+    settle();
+    solis_launcher_close_all();
+    settle();
+
+    /* Raise to wake: on by default, with a switch under Display & brightness. */
+    CHECK(solis_settings_raise_to_wake());
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("Display & brightness"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Raise to wake"));
+    solis_launcher_close_all();
+    settle();
+    /* A watch lying flat (as the simulator's is) never wakes by itself... */
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    run_ms(60000);
+    CHECK(!solis_screen_is_on());
+    /* ...nor with the arm hanging, the screen sideways; raising it to look does. */
+    const solis_motion_t hanging = {.ay = -1.0f}, halfway = {.ay = -0.85f, .az = 0.5f},
+                         looking = {.ay = -0.3f, .az = 0.95f};
+    sim_motion_override(&hanging);
+    run_ms(1000);
+    CHECK(!solis_screen_is_on());
+    sim_motion_override(&looking);
+    run_ms(400);
+    CHECK(solis_screen_is_on() && sim_screen_on());
+    /* A slow drift up, over more than 1.5 s, isn't a raise. */
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    sim_motion_override(&hanging);
+    run_ms(500);
+    sim_motion_override(&halfway);
+    run_ms(2000);
+    sim_motion_override(&looking);
+    run_ms(1000);
+    CHECK(!solis_screen_is_on());
+    /* Turned off (and saved), raising does nothing. */
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    solis_settings_set_raise_to_wake(false);
+    int32_t raise_saved = 1;
+    CHECK(solis_store_get_i32(SOLIS_SETTINGS_NS, "raise", &raise_saved) && raise_saved == 0);
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    sim_motion_override(&hanging);
+    run_ms(500);
+    sim_motion_override(&looking);
+    run_ms(1000);
+    CHECK(!solis_screen_is_on());
+    solis_settings_set_raise_to_wake(true);
+    sim_motion_override(NULL);
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    CHECK(solis_screen_is_on());
+
     /* Counter keeps its count in the store: it loads it when it opens... */
     CHECK(solis_store_set_i32("counter", "taps", 41));
     CHECK(tap_text("Counter"));
@@ -351,6 +558,288 @@ int main(void)
     solis_launcher_close_all();
     settle();
 
+    /* Settings: the list shows each section with its current value... */
+    CHECK(tap_text("Settings"));
+    settle();
+    CHECK(solis_launcher_current() == &settings_app);
+    CHECK(has_label(lv_screen_active(), "Display & brightness"));
+    CHECK(has_label(lv_screen_active(), "70%")); /* the default brightness */
+    CHECK(has_label(lv_screen_active(), "UTC"));
+    /* ...a section opens as a page, and back returns to the list, inside the app. */
+    CHECK(tap_text("Display & brightness"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Screen brightness"));
+    swipe_back();
+    settle();
+    CHECK(solis_launcher_current() == &settings_app);
+    CHECK(has_label(lv_screen_active(), "Time zone"));
+    CHECK(!has_label(lv_screen_active(), "Screen brightness"));
+    /* Pages scroll wherever the drag starts, including on rows that are only
+     * text (My device's), not just on rows you can tap. */
+    CHECK(tap_text("My device"));
+    settle();
+    lv_obj_t *device_list = lv_obj_get_parent(find_label(lv_screen_active(), "System"));
+    CHECK(lv_obj_get_scroll_y(device_list) == 0);
+    drag((lv_point_t){center, 330}, 0, -150, 0);
+    settle();
+    CHECK(lv_obj_get_scroll_y(device_list) > 100);
+    swipe_back();
+    settle();
+
+    /* Choosing a time zone applies it, saves it, and the list shows it. */
+    CHECK(tap_text("Time zone"));
+    settle();
+    CHECK(tap_text("Japan"));
+    settle();
+    char tz[32] = "";
+    CHECK(solis_store_get_str(SOLIS_SETTINGS_NS, "tz", tz, sizeof tz) && strcmp(tz, "JST-9") == 0);
+    CHECK(getenv("TZ") && strcmp(getenv("TZ"), "JST-9") == 0);
+    swipe_back();
+    settle();
+    CHECK(has_label(lv_screen_active(), "Japan"));
+    /* The zones added to Brookesia's list keep the right local time in winter
+     * and summer: 12:00 UTC on 15 January and on 15 July 2026. */
+    {
+        const struct { const char *name; int winter, summer; } expect[] = {{"London", 12, 13}, {"Panama", 7, 7}};
+        for (size_t k = 0; k < sizeof expect / sizeof expect[0]; k++) {
+            const char *posix = NULL;
+            for (size_t i = 0; i < solis_time_zone_count; i++) {
+                if (strcmp(solis_time_zones[i].name, expect[k].name) == 0) {
+                    posix = solis_time_zones[i].posix;
+                }
+            }
+            CHECK(posix);
+            setenv("TZ", posix, 1);
+            tzset();
+            time_t winter = 1768478400, summer = 1784116800; /* 2026-01-15 and 2026-07-15, 12:00 UTC */
+            struct tm local;
+            CHECK(localtime_r(&winter, &local)->tm_hour == expect[k].winter);
+            CHECK(localtime_r(&summer, &local)->tm_hour == expect[k].summer);
+        }
+        setenv("TZ", "JST-9", 1); /* back to what the tests set above */
+        tzset();
+    }
+    /* Brightness: applied and saved. */
+    solis_settings_set_brightness(40, true);
+    int32_t stored = 0;
+    CHECK(solis_store_get_i32(SOLIS_SETTINGS_NS, "brightness", &stored) && stored == 40);
+    /* Back from the list leaves the app. */
+    swipe_back();
+    settle();
+    CHECK(solis_launcher_current() == NULL);
+    solis_launcher_close_all();
+    settle();
+
+    /* Wi-Fi: off until turned on, and nothing saved. */
+    char ssid[SOLIS_WIFI_SSID_MAX + 1] = "", password[SOLIS_WIFI_PASSWORD_MAX + 1] = "";
+    solis_status_t status;
+    solis_platform_status(&status);
+    CHECK(status.wifi_level == -1); /* off: no Wi-Fi icon in the status bar */
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(has_label(lv_screen_active(), "Off"));
+    CHECK(tap_text("Wi-Fi"));
+    settle();
+    CHECK(!find_label(lv_screen_active(), "Nearby networks"));
+    /* Turning it on saves that, and searches. */
+    lv_obj_t *toggle = find_class(lv_screen_active(), &lv_switch_class);
+    CHECK(toggle);
+    tap_obj(toggle);
+    settle();
+    CHECK(solis_settings_wifi_enabled());
+    int32_t wifi_on = 0;
+    CHECK(solis_store_get_i32(SOLIS_SETTINGS_NS, "wifi_on", &wifi_on) && wifi_on == 1);
+    CHECK(has_label(lv_screen_active(), "Searching for networks..."));
+    run_ms(1500); /* the page redraws itself when the scan is done */
+    CHECK(has_label(lv_screen_active(), "Nearby networks"));
+    CHECK(has_label(lv_screen_active(), "Solis Home"));
+    CHECK(has_label(lv_screen_active(), "Cafe Libre"));
+    /* A secured network asks for its password. Too short is refused at once. */
+    CHECK(tap_text("Solis Home"));
+    settle();
+    CHECK(enter_password("short"));
+    run_ms(50);
+    CHECK(has_label(lv_screen_active(), "Wi-Fi passwords have 8 to 63 characters."));
+    /* A wrong one fails, says so, and saves nothing. */
+    CHECK(enter_password("wrongpassword"));
+    run_ms(1500);
+    CHECK(has_label(lv_screen_active(), "Couldn't join. Check the password and try again."));
+    CHECK(!saved_network(ssid, sizeof ssid));
+    /* The right one joins, is saved, and the Wi-Fi page shows it connected. */
+    CHECK(enter_password("solis1234"));
+    run_ms(1500);
+    CHECK(solis_platform_wifi_state(ssid, sizeof ssid) == SOLIS_WIFI_CONNECTED && strcmp(ssid, "Solis Home") == 0);
+    CHECK(saved_network(ssid, sizeof ssid) && strcmp(ssid, "Solis Home") == 0);
+    CHECK(solis_store_get_str(SOLIS_SETTINGS_NS, "wifi_pass", password, sizeof password) &&
+          strcmp(password, "solis1234") == 0);
+    CHECK(has_label(lv_screen_active(), "Connected"));
+    CHECK(has_label(lv_screen_active(), "Forget this network"));
+    solis_platform_status(&status);
+    CHECK(status.wifi_level == 3); /* a strong signal: three bars in the status bar */
+    /* Back goes from the password page to Wi-Fi, then to the list, which names the network. */
+    swipe_back();
+    settle();
+    CHECK(has_label(lv_screen_active(), "Settings"));
+    CHECK(has_label(lv_screen_active(), "Solis Home"));
+    /* Forgetting erases it and disconnects. */
+    CHECK(tap_text("Wi-Fi"));
+    settle();
+    CHECK(tap_text("Forget this network"));
+    settle();
+    CHECK(!saved_network(ssid, sizeof ssid));
+    CHECK(solis_platform_wifi_state(NULL, 0) == SOLIS_WIFI_IDLE);
+    /* An open network joins with no password page, and is saved too. */
+    CHECK(tap_text("Cafe Libre"));
+    run_ms(1500);
+    CHECK(!find_class(lv_screen_active(), &lv_keyboard_class));
+    CHECK(saved_network(ssid, sizeof ssid) && strcmp(ssid, "Cafe Libre") == 0);
+    /* Joining another network replaces the saved one only once it works. */
+    CHECK(tap_text("Solis Home"));
+    settle();
+    CHECK(enter_password("solis1234"));
+    run_ms(1500);
+    CHECK(saved_network(ssid, sizeof ssid) && strcmp(ssid, "Solis Home") == 0);
+    solis_launcher_close_all();
+    settle();
+
+    /* Phone setup: form decoding, as the page sends it. */
+    char field[SOLIS_WIFI_PASSWORD_MAX + 1];
+    CHECK(solis_portal_form_value("a=1&ssid=My+Home%21&password=", "ssid", field, sizeof field) &&
+          strcmp(field, "My Home!") == 0);
+    CHECK(solis_portal_form_value("a=1&ssid=x&password=", "password", field, sizeof field) && field[0] == '\0');
+    CHECK(!solis_portal_form_value("a=1&ssid=x", "password", field, sizeof field));
+    CHECK(!solis_portal_form_value("ssid=toolongforthisbuffer", "ssid", field, 8));
+    CHECK(solis_portal_form_value("ssid=50%", "ssid", field, sizeof field) && strcmp(field, "50%") == 0);
+
+    /* The hotspot starts from Wi-Fi, and the watch shows how to join it. */
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("Wi-Fi"));
+    settle();
+    CHECK(tap_text("Set up from phone"));
+    settle();
+    const solis_portal_t *hotspot = solis_settings_portal();
+    CHECK(hotspot && strlen(hotspot->password) == 10);
+    CHECK(has_label(lv_screen_active(), hotspot->ssid));
+    CHECK(has_label(lv_screen_active(), hotspot->password));
+    CHECK(find_class(lv_screen_active(), &lv_qrcode_class));
+    CHECK(has_label(lv_screen_active(), "Waiting for your phone"));
+    /* The page, and the redirect that makes phones open it. */
+    static char reply[4096];
+    CHECK(sim_portal_request("GET", "/", NULL, reply, sizeof reply) == 200 &&
+          strstr(reply, "<title>Solis Wi-Fi setup</title>"));
+    CHECK(sim_portal_request("GET", "/generate_204", NULL, NULL, 0) == 303);
+    CHECK(sim_portal_request("GET", "/hotspot-detect.html", NULL, NULL, 0) == 303);
+    run_ms(1500); /* the scan started with the hotspot */
+    CHECK(sim_portal_request("GET", "/networks", NULL, reply, sizeof reply) == 200 &&
+          strstr(reply, "{\"ssid\":\"Solis Home\",\"rssi\":-48,\"secure\":true}"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Phone connected"));
+    /* Bad input is refused, and nothing is tried. */
+    CHECK(sim_portal_request("POST", "/join", "ssid=Solis+Home&password=short", reply, sizeof reply) == 400 &&
+          strstr(reply, "8 to 63"));
+    CHECK(sim_portal_request("POST", "/join", "password=solis1234", NULL, 0) == 400);
+    /* A wrong password: the join fails, nothing is saved, and the hotspot stays for another try. */
+    solis_settings_wifi_forget();
+    CHECK(sim_portal_request("POST", "/join", "ssid=Solis+Home&password=wrongpassword", NULL, 0) == 200);
+    run_ms(1500);
+    CHECK(sim_portal_request("GET", "/status", NULL, reply, sizeof reply) == 200 &&
+          strcmp(reply, "{\"state\":\"failed\",\"ssid\":\"Solis Home\"}") == 0);
+    CHECK(has_label(lv_screen_active(), "Couldn't join Solis Home"));
+    CHECK(!saved_network(ssid, sizeof ssid));
+    CHECK(solis_settings_portal());
+    /* The right one (form-encoded, as browsers send it) joins and is saved... */
+    CHECK(sim_portal_request("POST", "/join", "ssid=Solis+Home&password=solis%31234", NULL, 0) == 200);
+    run_ms(1500);
+    CHECK(sim_portal_request("GET", "/status", NULL, reply, sizeof reply) == 200 &&
+          strcmp(reply, "{\"state\":\"connected\",\"ssid\":\"Solis Home\"}") == 0);
+    CHECK(saved_network(ssid, sizeof ssid) && strcmp(ssid, "Solis Home") == 0);
+    CHECK(solis_store_get_str(SOLIS_SETTINGS_NS, "wifi_pass", password, sizeof password) &&
+          strcmp(password, "solis1234") == 0);
+    CHECK(has_label(lv_screen_active(), "Joined Solis Home"));
+    /* ...and the hotspot stays a few seconds, for the page to show it, then closes. */
+    CHECK(solis_settings_portal());
+    run_ms(SOLIS_PORTAL_LINGER_MS);
+    CHECK(!solis_settings_portal());
+    CHECK(has_label(lv_screen_active(), "Current network")); /* back on the Wi-Fi page */
+    /* The hotspot lives only while its page is shown: back closes it... */
+    CHECK(tap_text("Set up from phone"));
+    settle();
+    CHECK(solis_settings_portal());
+    swipe_back();
+    settle();
+    CHECK(!solis_settings_portal());
+    /* ...so does the app going to the background... */
+    CHECK(tap_text("Set up from phone"));
+    settle();
+    solis_launcher_home();
+    settle();
+    CHECK(!solis_settings_portal());
+    /* ...and five minutes without a submission. */
+    solis_launcher_open(&settings_app); /* comes back on Wi-Fi, not on the setup page */
+    settle();
+    CHECK(!solis_settings_portal());
+    CHECK(tap_text("Set up from phone"));
+    settle();
+    run_ms(SOLIS_PORTAL_IDLE_MS - 1000);
+    CHECK(solis_settings_portal());
+    run_ms(1500);
+    CHECK(!solis_settings_portal());
+    /* Turning Wi-Fi off closes it too. */
+    CHECK(tap_text("Set up from phone"));
+    settle();
+    solis_settings_set_wifi_enabled(false);
+    CHECK(!solis_settings_portal());
+    solis_settings_set_wifi_enabled(true); /* and rejoins Solis Home, for the restart below */
+    run_ms(1500);
+    solis_launcher_close_all();
+    settle();
+
+    /* Sound: the default volume, applied at startup. */
+    CHECK(sim_volume() == SOLIS_SETTINGS_DEFAULT_VOLUME);
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(has_label(lv_screen_active(), "60%"));
+    CHECK(tap_text("Sound"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Volume"));
+    /* The test sound plays. */
+    int played = sim_sounds_played();
+    CHECK(tap_text("Play test sound"));
+    CHECK(sim_sounds_played() == played + 1);
+    /* Mute silences it, is saved, and keeps the level to come back to. */
+    tap_obj(find_class(lv_screen_active(), &lv_switch_class));
+    settle();
+    CHECK(solis_settings_muted() && sim_volume() == 0);
+    int32_t muted = 0;
+    CHECK(solis_store_get_i32(SOLIS_SETTINGS_NS, "mute", &muted) && muted == 1);
+    CHECK(has_label(lv_screen_active(), "Muted"));
+    CHECK(!has_label(lv_screen_active(), "Play test sound"));
+    tap_obj(find_class(lv_screen_active(), &lv_switch_class));
+    settle();
+    CHECK(!solis_settings_muted() && sim_volume() == SOLIS_SETTINGS_DEFAULT_VOLUME);
+    /* Dragging the slider changes the volume; letting go saves it and plays the chime. */
+    lv_obj_t *volume_slider = find_class(lv_screen_active(), &lv_slider_class);
+    CHECK(volume_slider);
+    lv_area_t track;
+    lv_obj_get_coords(volume_slider, &track);
+    played = sim_sounds_played();
+    int32_t knob_x = track.x1 + (track.x2 - track.x1) * SOLIS_SETTINGS_DEFAULT_VOLUME / 100;
+    drag((lv_point_t){knob_x, (track.y1 + track.y2) / 2}, -(knob_x - track.x1) / 2, 0, 0);
+    settle();
+    int32_t volume_saved = -1;
+    CHECK(solis_settings_volume() < SOLIS_SETTINGS_DEFAULT_VOLUME);
+    CHECK(sim_volume() == solis_settings_volume());
+    CHECK(solis_store_get_i32(SOLIS_SETTINGS_NS, "volume", &volume_saved) && volume_saved == solis_settings_volume());
+    CHECK(sim_sounds_played() == played + 1);
+    swipe_back();
+    settle();
+    char percent_text[8];
+    snprintf(percent_text, sizeof percent_text, "%d%%", solis_settings_volume());
+    CHECK(has_label(lv_screen_active(), percent_text));
+    solis_launcher_close_all();
+    settle();
+
     /* The UI can be torn down and started again (the simulator's hot reload does this),
      * even mid-transition, leaving nothing of its own behind. */
     solis_launcher_open(&counter_app);
@@ -361,16 +850,28 @@ int main(void)
     settle();
     solis_launcher_recents(); /* still animating when torn down */
     run_ms(50);
+    solis_screen_set_on(false); /* and with the screen off: deinit turns it back on */
     solis_ui_deinit();
     run_ms(100);
     /* Only the blank screen replacing home (LVGL counts its three layers as screens too). */
     CHECK(screen_count() == screens_at_home);
     CHECK(lv_obj_get_child_count(lv_layer_top()) == 0);
-    CHECK(timer_count() == timers_at_home - 1); /* the status bar timer is gone too */
+    CHECK(sim_screen_on() && lv_display_is_invalidation_enabled(NULL));
+    CHECK(timer_count() == timers_at_home - 2); /* the status bar's and the screen timeout's are gone too */
     CHECK(!solis_launcher_is_running(&counter_app));
     CHECK(!solis_launcher_is_running(&about_app));
+    CHECK(solis_store_set_i32(SOLIS_SETTINGS_NS, "brightness", 55)); /* saved while "off" */
+    solis_platform_wifi_enable(false); /* as after a reboot */
+    solis_platform_set_volume(100);
+    CHECK(solis_store_set_i32(SOLIS_SETTINGS_NS, "volume", 25));
     solis_ui_init();
     settle();
+    run_ms(1500);
+    /* Wi-Fi comes back on by itself and rejoins the saved network. */
+    CHECK(solis_platform_wifi_state(ssid, sizeof ssid) == SOLIS_WIFI_CONNECTED && strcmp(ssid, "Solis Home") == 0);
+    CHECK(solis_settings_brightness() == 55);          /* settings are applied at startup */
+    CHECK(sim_volume() == 25);
+    CHECK(strcmp(getenv("TZ"), "JST-9") == 0);
     CHECK(screen_count() == screens_at_home);
     CHECK(timer_count() == timers_at_home);
     CHECK(tap_text("Counter"));
