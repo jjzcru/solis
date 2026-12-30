@@ -16,12 +16,15 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 PHOSPHOR = ROOT / "tools/icons/node_modules/@phosphor-icons/web/src"
 PAGE = ROOT / "ui/portal/page.html"
 
-# (weight, name): the symbol's id is the name, as Phosphor's web font names it.
+# (weight, name[, viewBox]): the symbol's id is the name, as Phosphor's web font
+# names it. A viewBox crops the symbol to the icon's own outline, so icons
+# drawn at the same height look the same height (Phosphor's icons fill their
+# 1024-unit box differently). Measured with getBBox() in a browser.
 ICONS = [
-    ("fill", "wifi-high-fill"),
-    ("fill", "wifi-medium-fill"),
-    ("fill", "wifi-low-fill"),
-    ("fill", "lock-simple-fill"),
+    ("fill", "wifi-high-fill", "32 128 960 768"),
+    ("fill", "wifi-medium-fill", "32 128 960 768"),
+    ("fill", "wifi-low-fill", "32 128 960 768"),
+    ("fill", "lock-simple-fill", "128 32 768 864"),
     ("fill", "check-circle-fill"),
     ("bold", "check-bold"),
 ]
@@ -30,14 +33,14 @@ ICONS = [
 def main():
     sets = {}
     symbols = []
-    for weight, name in ICONS:
+    for weight, name, *crop in ICONS:
         if weight not in sets:
             data = json.loads((PHOSPHOR / weight / "selection.json").read_text())
             sets[weight] = {i["properties"]["name"]: i["icon"] for i in data["icons"]}
         glyph = sets[weight][name]
-        size = glyph.get("width", 1024)
+        box = crop[0] if crop else f'0 0 {glyph.get("width", 1024)} 1024'
         paths = "".join(f'<path d="{d}"/>' for d in glyph["paths"])
-        symbols.append(f'<symbol id={name} viewBox="0 0 {size} 1024">{paths}</symbol>')
+        symbols.append(f'<symbol id={name} viewBox="{box}">{paths}</symbol>')
 
     page = PAGE.read_text()
     begin, end = "<!-- phosphor:begin", "<!-- phosphor:end -->"
