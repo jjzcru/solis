@@ -288,6 +288,32 @@ int main(void)
     settle();
     CHECK(screen_count() == screens_at_home);
 
+    /* The BOOT button: Counter counts clicks and resets on a long press... */
+    CHECK(tap_text("Counter"));
+    settle();
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_LONG);
+    CHECK(has_label(lv_screen_active(), "Taps: 0"));
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_CLICK);
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_CLICK);
+    CHECK(has_label(lv_screen_active(), "Taps: 2"));
+    CHECK(solis_launcher_current() == &counter_app);
+    /* ...and leaves the double click to the launcher, which opens recents. */
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_DOUBLE);
+    settle();
+    CHECK(solis_launcher_recents_visible());
+    /* Where nothing handles it, a click goes home: from recents, and from an app
+     * without a button hook. */
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_CLICK);
+    settle();
+    CHECK(!solis_launcher_recents_visible() && solis_launcher_current() == NULL);
+    solis_launcher_open(&about_app);
+    settle();
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_CLICK);
+    settle();
+    CHECK(solis_launcher_current() == NULL);
+    solis_launcher_close_all();
+    settle();
+
     /* The UI can be torn down and started again (the simulator's hot reload does this),
      * even mid-transition, leaving nothing of its own behind. */
     solis_launcher_open(&counter_app);

@@ -39,6 +39,10 @@ void solis_launcher_recents(void);
 /* The back gesture: asks the open app first, then goes home. */
 void solis_launcher_back(void);
 
+/* A hardware button: the open app first, then a click goes home and a double
+ * click opens recents. */
+void solis_launcher_button(solis_button_t button, solis_press_t press);
+
 /* Closes a running app: calls its destroy and deletes its screen. */
 void solis_launcher_close(const solis_app_t *app);
 

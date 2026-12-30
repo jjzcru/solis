@@ -76,11 +76,12 @@ static bool find_api(void *lib, ui_api_t *out)
         .deinit = (void (*)(void))dlsym(lib, "solis_ui_deinit"),
         .open = (void (*)(const solis_app_t *))dlsym(lib, "solis_launcher_open"),
         .recents = (void (*)(void))dlsym(lib, "solis_launcher_recents"),
+        .button = (void (*)(solis_button_t, solis_press_t))dlsym(lib, "solis_ui_button"),
         .current = (const solis_app_t *(*)(void))dlsym(lib, "solis_launcher_current"),
         .apps = (const solis_app_t *const *)dlsym(lib, "solis_apps"),
         .app_count = (const size_t *)dlsym(lib, "solis_app_count"),
     };
-    bool ok = out->init && out->deinit && out->open && out->recents && out->current && out->apps &&
+    bool ok = out->init && out->deinit && out->open && out->recents && out->button && out->current && out->apps &&
               out->app_count;
     if (!ok) {
         fprintf(stderr, "hot reload: %s is missing a UI function\n", SOLIS_UI_HOT_PATH);

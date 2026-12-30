@@ -27,7 +27,7 @@ cmake -G Ninja -B build
 cmake --build build && ./build/solis_sim
 ```
 
-The mouse acts as touch, and the keyboard stands in for the motion sensor (click the window first): the **arrow keys** tilt the watch, **Q**/**E** spin it, and **space** knocks it. Run the tests with `ctest --test-dir build`. Start in an app with `./build/solis_sim --app counter` (repeat `--app` to have several running, add `--recents` to open recents), and save the screen with `--screenshot out.bmp`.
+The mouse acts as touch, and the keyboard stands in for the motion sensor (click the window first): the **arrow keys** tilt the watch, **Q**/**E** spin it, and **space** knocks it. **B** is the BOOT button. Run the tests with `ctest --test-dir build`. Start in an app with `./build/solis_sim --app counter` (repeat `--app` to have several running, add `--recents` to open recents), and save the screen with `--screenshot out.bmp`.
 
 ### Hot reload
 
@@ -115,5 +115,6 @@ The lifecycle follows Brookesia's: going home sends an app to the background, wh
 | `destroy` | The app is closed | Delete anything LVGL won't delete with the screen: `lv_timer`s, animations on other objects, `malloc`ed memory. See `ui/apps/about/about.c` |
 | `pause` / `resume` | The app goes to the background / comes back | Stop work nobody can see, such as fast timers or sensors |
 | `back` | The back gesture | Return `true` if the app handled it (closing a sub-page); otherwise the launcher goes home |
+| `button` | A hardware button: `SOLIS_BUTTON_BOOT` with `SOLIS_PRESS_CLICK`, `_DOUBLE` or `_LONG` | Return `true` if the app used it; otherwise a click goes home and a double click opens recents. See `ui/apps/counter/counter.c` |
 
 The test in `simulator/test_ui.c` opens, backgrounds and closes every app repeatedly, and fails if a screen or timer is left behind.

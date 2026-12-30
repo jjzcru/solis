@@ -6,6 +6,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
+#include "button_gpio.h"
+#include "iot_button.h"
 #include "qmi8658.h"
 
 #include "solis_platform.h"
@@ -116,6 +118,66 @@ bool solis_platform_motion(solis_motion_t *out)
     return true;
 }
 
+/* ---- buttons ---- */
+
+#define BOOT_BUTTON_GPIO 0 /* the side button labelled BOOT; also the strapping pin for download mode */
+
+static void deliver_press(void *press)
+{
+    solis_ui_button(SOLIS_BUTTON_BOOT, (solis_press_t)(intptr_t)press);
+}
+
+/* The button component calls back from the esp_timer task, whose stack is
+ * small (3.5 KB). Handling the press there overflowed it as soon as the UI
+ * rendered anything (going home snapshots the app). So only queue the press
+ * here; LVGL delivers it from its own task, like every other UI event. */
+static void send_press(solis_press_t press)
+{
+    static const char *const names[] = {"click", "double click", "long press"};
+    ESP_LOGI("solis", "BOOT: %s", names[press]);
+    if (bsp_display_lock(100) == ESP_OK) {
+        lv_async_call(deliver_press, (void *)(intptr_t)press);
+        bsp_display_unlock();
+    }
+}
+
+static void on_click(void *button, void *data)
+{
+    (void)button;
+    (void)data;
+    send_press(SOLIS_PRESS_CLICK);
+}
+
+static void on_double_click(void *button, void *data)
+{
+    (void)button;
+    (void)data;
+    send_press(SOLIS_PRESS_DOUBLE);
+}
+
+static void on_long_press(void *button, void *data)
+{
+    (void)button;
+    (void)data;
+    send_press(SOLIS_PRESS_LONG);
+}
+
+static void buttons_init(void)
+{
+    /* Defaults: a click is reported 180 ms after release if no second press
+     * follows; a long press after 1.5 s. BOOT pulls the pin low when pressed. */
+    const button_config_t config = {0};
+    const button_gpio_config_t gpio = {.gpio_num = BOOT_BUTTON_GPIO, .active_level = 0};
+    button_handle_t boot;
+    if (iot_button_new_gpio_device(&config, &gpio, &boot) != ESP_OK) {
+        ESP_LOGW("solis", "BOOT button unavailable");
+        return;
+    }
+    iot_button_register_cb(boot, BUTTON_SINGLE_CLICK, NULL, on_click, NULL);
+    iot_button_register_cb(boot, BUTTON_DOUBLE_CLICK, NULL, on_double_click, NULL);
+    iot_button_register_cb(boot, BUTTON_LONG_PRESS_START, NULL, on_long_press, NULL);
+}
+
 void app_main(void)
 {
     if (!bsp_display_start()) {
@@ -131,6 +193,7 @@ void app_main(void)
 
     ESP_ERROR_CHECK(bsp_display_brightness_set(70));
 
+    buttons_init();
     motion_init();
     solis_motion_t m;
     if (solis_platform_motion(&m)) {

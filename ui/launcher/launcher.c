@@ -212,6 +212,21 @@ void solis_launcher_back(void)
     solis_launcher_home();
 }
 
+void solis_launcher_button(solis_button_t button, solis_press_t press)
+{
+    if (transitioning()) {
+        return;
+    }
+    if (view == VIEW_APP && tasks[0].app->button && tasks[0].app->button(button, press)) {
+        return;
+    }
+    if (press == SOLIS_PRESS_CLICK) {
+        solis_launcher_home();
+    } else if (press == SOLIS_PRESS_DOUBLE) {
+        solis_launcher_recents();
+    }
+}
+
 void solis_launcher_close(const solis_app_t *app)
 {
     int index = find_task(app);

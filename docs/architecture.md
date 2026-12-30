@@ -148,6 +148,7 @@ LVGL isn't thread-safe, so the rule is: **only the LVGL task touches LVGL object
 
 - On the board, `bsp_display_lock()` / `bsp_display_unlock()` guard LVGL. Any other task (Wi-Fi, sensors, later) must hold the lock, or better, send a message that the UI handles in an `lv_timer`.
 - Everything in `ui/` already runs inside LVGL (event callbacks and `lv_timer`s), so it never takes the lock itself.
+- **Hand events over; don't handle them in place.** A driver callback (a button, a sensor interrupt, a network event) should take the lock only to call `lv_async_call(fn, data)`, and let `fn` run in the LVGL task. Doing UI work directly in the callback's task is not just a race: it runs on that task's stack, and the `esp_timer` task has 3.5 KB. Going home from the BOOT button did that once, rendering a snapshot there, and overflowed it.
 - In the simulator there's only one thread, so the question doesn't arise; that's also why bugs of this kind only show up on the board.
 
 ## The launcher
@@ -236,6 +237,16 @@ Step-by-step instructions for adding an app are in the [README](../README.md#add
 
 - `face_model.c` is pure C. Each feature is a spring with its own character: pupils are lively (frequency 14, damping 0.45), lids fast and firm (45, 1.0), mood slow and smooth (5, 0.9), dizziness slower still (3, 1.0), the poke wobble jelly-like (16, 0.3). The inputs only set targets: tilt sets where the pupils go (downhill), the gyroscope adds to their velocity (flinging them along a turn), a spin over 150 °/s sets dizzy (pupils orbit), a jolt more than 0.7 g from 1 g sets surprised (wide eyes, small pupils, an "o" mouth), a timer blinks, and a tap cycles happy, neutral, sad.
 - `face.c` draws the pose with plain LVGL shapes (no vector engine): white eyes that clip their contents, pupils, black lids sliding and tilting over them, a round lower lid for smiling eyes, and an `lv_line` mouth bent into a parabola. A 16 ms timer steps the model, and objects are only touched when their pixels change, so a resting face costs no redraws. The timer stops while the app is in the background.
+
+## Hardware buttons
+
+The **BOOT** button (GPIO0) reaches the UI as `solis_ui_button(SOLIS_BUTTON_BOOT, press)`, where `press` is a click, a double click or a long press. A click is reported 180 ms after release if no second press follows, so a click and a double click never both happen; a long press is reported after 1.5 s, while still held.
+
+- **On the board**, `firmware/main/main.c` registers GPIO0 with Espressif's `button` component, which debounces and classifies presses. Its callbacks run in the `esp_timer` task, so `main.c` only queues the press with `lv_async_call`, and LVGL delivers it from its own task (see "Threading").
+- **In the simulator**, the B key goes through the same rules, in `simulator/main.c`.
+- **In the UI**, the launcher offers the press to the open app's `button` hook first. If the app doesn't take it, a click goes home and a double click opens recents.
+
+The **PWR** button isn't wired up: it's connected to the AXP2101 power chip, not a GPIO, so it needs a driver for that chip first. Holding it is also how the chip powers the board off.
 
 ## Memory (board)
 

@@ -3,3 +3,5 @@ dependencies:
   waveshare/esp32_s3_touch_amoled_1_75c: "3.0.1"
   # Motion sensor driver, the one Waveshare's 04_Immersive_block example uses.
   waveshare/qmi8658: "^2.0.0"
+  # Debounced clicks, double clicks and long presses for the BOOT button.
+  espressif/button: "^4.2.3"

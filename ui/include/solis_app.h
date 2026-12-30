@@ -6,6 +6,7 @@
 
 #include "lvgl.h"
 #include "solis_icons.h" /* generated: SOLIS_ICON_* and the solis_icons_<size> fonts */
+#include "solis_ui.h"    /* solis_button_t, solis_press_t */
 
 /*
  * An app is this struct and nothing else: each app file exports exactly one
@@ -44,6 +45,11 @@ typedef struct solis_app {
      * example by closing its own sub-page). Returning false, or leaving this
      * NULL, goes home. */
     bool (*back)(void);
+
+    /* Optional. A hardware button: return true if the app used it. Returning
+     * false, or leaving this NULL, lets the launcher handle it (a click goes
+     * home, a double click opens recents). */
+    bool (*button)(solis_button_t button, solis_press_t press);
 } solis_app_t;
 
 /* The registry, in launcher order. Defined in ui/apps/apps.c. */

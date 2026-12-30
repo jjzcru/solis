@@ -16,6 +16,7 @@ typedef struct {
     void (*deinit)(void);
     void (*open)(const solis_app_t *app);
     void (*recents)(void);
+    void (*button)(solis_button_t button, solis_press_t press);
     const solis_app_t *(*current)(void);
     const solis_app_t *const *apps;
     const size_t *app_count;
@@ -33,6 +34,7 @@ static bool ui_load(void)
         .deinit = solis_ui_deinit,
         .open = solis_launcher_open,
         .recents = solis_launcher_recents,
+        .button = solis_ui_button,
         .current = solis_launcher_current,
         .apps = solis_apps,
         .app_count = &solis_app_count,
@@ -82,6 +84,42 @@ static const solis_app_t *find_app(const char *id)
         }
     }
     return NULL;
+}
+
+/* The B key stands in for the BOOT button, with the same rules as the board's
+ * button component: a click is reported 180 ms after release if no second press
+ * follows, two presses make a double click, and holding 1.5 s is a long press. */
+static void poll_boot_key(void)
+{
+    static bool down, long_sent;
+    static uint32_t down_at, released_at;
+    static int clicks;
+
+    const Uint8 *keys = SDL_GetKeyboardState(NULL);
+    bool pressed = keys[SDL_SCANCODE_B];
+    uint32_t now = SDL_GetTicks();
+
+    if (pressed && !down) {
+        down = true;
+        down_at = now;
+        long_sent = false;
+    } else if (pressed && !long_sent && now - down_at >= 1500) {
+        long_sent = true;
+        clicks = 0;
+        ui.button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_LONG);
+    } else if (!pressed && down) {
+        down = false;
+        if (!long_sent) {
+            clicks++;
+            released_at = now;
+        }
+    }
+    if (!down && clicks > 0 && now - released_at > 180) {
+        if (clicks <= 2) {
+            ui.button(SOLIS_BUTTON_BOOT, clicks == 1 ? SOLIS_PRESS_CLICK : SOLIS_PRESS_DOUBLE);
+        }
+        clicks = 0;
+    }
 }
 
 /* Runs LVGL for a while, so a screen transition can finish. */
@@ -154,6 +192,7 @@ int main(int argc, char **argv)
 #ifdef SOLIS_HOT
         hot_reload_poll();
 #endif
+        poll_boot_key();
         uint32_t wait_ms = lv_timer_handler();
         SDL_Delay(LV_CLAMP(1, wait_ms, 10));
     }
