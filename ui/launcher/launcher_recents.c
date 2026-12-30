@@ -103,7 +103,7 @@ static void create_card(lv_obj_t *row, const launcher_task_t *task)
     lv_obj_set_style_bg_opa(icon, LV_OPA_COVER, 0);
     lv_obj_remove_flag(icon, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_t *symbol = lv_label_create(icon);
-    lv_obj_set_style_text_font(symbol, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_font(symbol, &solis_icons_16, 0);
     lv_label_set_text(symbol, task->app->icon);
     lv_obj_center(symbol);
 
@@ -135,7 +135,7 @@ static void create_card(lv_obj_t *row, const launcher_task_t *task)
     } else {
         lv_obj_set_style_bg_color(frame, lv_color_hex(task->app->color), 0);
         lv_obj_t *big = lv_label_create(frame);
-        lv_obj_set_style_text_font(big, &lv_font_montserrat_48, 0);
+        lv_obj_set_style_text_font(big, &solis_icons_48, 0);
         lv_label_set_text(big, task->app->icon);
         lv_obj_center(big);
     }
@@ -193,7 +193,8 @@ lv_obj_t *launcher_recents_create(void)
     lv_obj_align(trash, LV_ALIGN_BOTTOM_MID, 0, -48);
     lv_obj_add_event_cb(trash, on_trash, LV_EVENT_CLICKED, row);
     lv_obj_t *trash_icon = lv_label_create(trash);
-    lv_label_set_text(trash_icon, LV_SYMBOL_TRASH);
+    lv_obj_set_style_text_font(trash_icon, &solis_icons_32, 0);
+    lv_label_set_text(trash_icon, SOLIS_ICON_TRASH);
     lv_obj_center(trash_icon);
     return screen;
 }

@@ -6,11 +6,47 @@
 #include "solis_launcher.h"
 #include "solis_ui.h"
 
-/* Covers the corners that the round panel does not have. */
+/*
+ * Everything this file calls in ui/. The normal build points these straight at
+ * the linked-in code. The hot-reload build (SOLIS_HOT) loads ui/ as a library
+ * instead and fills them in from it, again after every rebuild.
+ */
+typedef struct {
+    void (*init)(void);
+    void (*deinit)(void);
+    void (*open)(const solis_app_t *app);
+    void (*recents)(void);
+    const solis_app_t *(*current)(void);
+    const solis_app_t *const *apps;
+    const size_t *app_count;
+} ui_api_t;
+
+static ui_api_t ui;
+
+#ifdef SOLIS_HOT
+#include "hot_reload.h"
+#else
+static bool ui_load(void)
+{
+    ui = (ui_api_t){
+        .init = solis_ui_init,
+        .deinit = solis_ui_deinit,
+        .open = solis_launcher_open,
+        .recents = solis_launcher_recents,
+        .current = solis_launcher_current,
+        .apps = solis_apps,
+        .app_count = &solis_app_count,
+    };
+    return true;
+}
+#endif
+
+/* Covers the corners that the round panel does not have. It's on the system
+ * layer, above everything the UI draws, including its own top-layer objects. */
 static void add_round_bezel(void)
 {
     const int32_t border = SOLIS_SCREEN_SIZE / 4;
-    lv_obj_t *bezel = lv_obj_create(lv_layer_top());
+    lv_obj_t *bezel = lv_obj_create(lv_layer_sys());
     lv_obj_remove_style_all(bezel);
     lv_obj_remove_flag(bezel, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_size(bezel, SOLIS_SCREEN_SIZE + 2 * border, SOLIS_SCREEN_SIZE + 2 * border);
@@ -40,9 +76,9 @@ static int save_screenshot(const char *path)
 
 static const solis_app_t *find_app(const char *id)
 {
-    for (size_t i = 0; i < solis_app_count; i++) {
-        if (strcmp(solis_apps[i]->id, id) == 0) {
-            return solis_apps[i];
+    for (size_t i = 0; i < *ui.app_count; i++) {
+        if (strcmp(ui.apps[i]->id, id) == 0) {
+            return ui.apps[i];
         }
     }
     return NULL;
@@ -61,8 +97,8 @@ static void run_for(uint32_t ms)
 static int usage(void)
 {
     fputs("usage: solis_sim [--app <id>]... [--recents] [--screenshot <file.bmp>]\napps:", stderr);
-    for (size_t i = 0; i < solis_app_count; i++) {
-        fprintf(stderr, " %s", solis_apps[i]->id);
+    for (size_t i = 0; i < *ui.app_count; i++) {
+        fprintf(stderr, " %s", ui.apps[i]->id);
     }
     fputc('\n', stderr);
     return 2;
@@ -70,14 +106,18 @@ static int usage(void)
 
 int main(int argc, char **argv)
 {
-    const solis_app_t *apps[SOLIS_LAUNCHER_MAX_RUNNING];
+    if (!ui_load()) {
+        return 1;
+    }
+
+    const char *app_ids[SOLIS_LAUNCHER_MAX_RUNNING];
     int app_count = 0;
     bool recents = false;
     const char *screenshot = NULL;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--app") == 0 && i + 1 < argc && app_count < SOLIS_LAUNCHER_MAX_RUNNING) {
-            apps[app_count] = find_app(argv[++i]);
-            if (!apps[app_count++]) {
+            app_ids[app_count] = argv[++i];
+            if (!find_app(app_ids[app_count++])) {
                 return usage();
             }
         } else if (strcmp(argv[i], "--recents") == 0) {
@@ -94,14 +134,14 @@ int main(int argc, char **argv)
     lv_sdl_window_set_title(display, "solis");
     lv_sdl_mouse_create();
 
-    solis_ui_init();
+    ui.init();
     add_round_bezel();
     for (int i = 0; i < app_count; i++) {
-        solis_launcher_open(apps[i]);
+        ui.open(find_app(app_ids[i]));
         run_for(400);
     }
     if (recents) {
-        solis_launcher_recents();
+        ui.recents();
         run_for(400);
     }
 
@@ -111,6 +151,9 @@ int main(int argc, char **argv)
 
     /* Closing the window exits the process (LV_SDL_DIRECT_EXIT). */
     while (1) {
+#ifdef SOLIS_HOT
+        hot_reload_poll();
+#endif
         uint32_t wait_ms = lv_timer_handler();
         SDL_Delay(LV_CLAMP(1, wait_ms, 10));
     }

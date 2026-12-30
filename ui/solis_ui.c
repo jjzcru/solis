@@ -5,3 +5,8 @@ void solis_ui_init(void)
 {
     solis_launcher_start();
 }
+
+void solis_ui_deinit(void)
+{
+    solis_launcher_stop();
+}

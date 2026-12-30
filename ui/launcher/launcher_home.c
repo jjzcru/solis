@@ -28,24 +28,38 @@ static lv_obj_t *dots;
 
 /* ---- status bar ---- */
 
-static const char *battery_symbol(int percent, bool charging)
+static const char *battery_icon(int percent, bool charging)
 {
     if (charging) {
-        return LV_SYMBOL_CHARGE;
+        return SOLIS_ICON_BATTERY_CHARGING;
     }
     if (percent >= 90) {
-        return LV_SYMBOL_BATTERY_FULL;
+        return SOLIS_ICON_BATTERY_FULL;
     }
     if (percent >= 65) {
-        return LV_SYMBOL_BATTERY_3;
+        return SOLIS_ICON_BATTERY_HIGH;
     }
     if (percent >= 40) {
-        return LV_SYMBOL_BATTERY_2;
+        return SOLIS_ICON_BATTERY_MEDIUM;
     }
     if (percent >= 15) {
-        return LV_SYMBOL_BATTERY_1;
+        return SOLIS_ICON_BATTERY_LOW;
     }
-    return LV_SYMBOL_BATTERY_EMPTY;
+    return SOLIS_ICON_BATTERY_EMPTY;
+}
+
+static const char *wifi_icon(int level)
+{
+    switch (level) {
+    case 0:
+        return SOLIS_ICON_WIFI_SLASH;
+    case 1:
+        return SOLIS_ICON_WIFI_LOW;
+    case 2:
+        return SOLIS_ICON_WIFI_MEDIUM;
+    default:
+        return SOLIS_ICON_WIFI_HIGH;
+    }
 }
 
 void launcher_home_refresh_status(void)
@@ -63,14 +77,14 @@ void launcher_home_refresh_status(void)
         lv_obj_add_flag(battery_label, LV_OBJ_FLAG_HIDDEN);
     } else {
         lv_obj_remove_flag(battery_label, LV_OBJ_FLAG_HIDDEN);
-        lv_label_set_text(battery_label, battery_symbol(status.battery_percent, status.charging));
+        lv_label_set_text(battery_label, battery_icon(status.battery_percent, status.charging));
     }
 
     if (status.wifi_level < 0) {
         lv_obj_add_flag(wifi_label, LV_OBJ_FLAG_HIDDEN);
     } else {
         lv_obj_remove_flag(wifi_label, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_style_text_opa(wifi_label, status.wifi_level == 0 ? LV_OPA_40 : LV_OPA_COVER, 0);
+        lv_label_set_text(wifi_label, wifi_icon(status.wifi_level));
     }
 }
 
@@ -90,14 +104,13 @@ static void create_status_bar(lv_obj_t *screen)
     lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
 
     wifi_label = lv_label_create(bar);
-    lv_obj_set_style_text_font(wifi_label, &lv_font_montserrat_16, 0);
-    lv_label_set_text(wifi_label, LV_SYMBOL_WIFI);
+    lv_obj_set_style_text_font(wifi_label, &solis_icons_24, 0);
 
     clock_label = lv_label_create(bar);
     lv_obj_set_style_text_font(clock_label, &lv_font_montserrat_28, 0);
 
     battery_label = lv_label_create(bar);
-    lv_obj_set_style_text_font(battery_label, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_font(battery_label, &solis_icons_24, 0);
 
     launcher_home_refresh_status();
 }
@@ -145,7 +158,7 @@ static void create_icon(lv_obj_t *page, const solis_app_t *app)
     lv_obj_remove_flag(icon, LV_OBJ_FLAG_CLICKABLE);
 
     lv_obj_t *symbol = lv_label_create(icon);
-    lv_obj_set_style_text_font(symbol, &lv_font_montserrat_48, 0);
+    lv_obj_set_style_text_font(symbol, &solis_icons_48, 0);
     lv_label_set_text(symbol, app->icon);
     lv_obj_center(symbol);
 

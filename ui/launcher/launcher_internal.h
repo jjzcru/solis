@@ -31,3 +31,4 @@ lv_obj_t *launcher_recents_create(void);
 /* launcher_gesture.c: edge gesture areas on the top layer. */
 void launcher_gesture_create(void);
 void launcher_gesture_set_back_enabled(bool enabled);
+void launcher_gesture_delete(void);

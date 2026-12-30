@@ -16,11 +16,12 @@ It has a launcher modelled on [ESP-Brookesia](https://github.com/espressif/esp-b
   - `ui/apps/`: one folder per app, plus `apps.c`, the registry.
 - `simulator/`: runs `ui/` in a window on the Mac.
 - `firmware/`: ESP-IDF project that runs `ui/` on the board.
+- `docs/`: how it fits together. Start with [docs/architecture.md](docs/architecture.md).
 
 ## Simulator
 
 ```sh
-brew install cmake ninja sdl2
+brew install cmake ninja sdl2 node
 cd simulator
 cmake -G Ninja -B build
 cmake --build build && ./build/solis_sim
@@ -28,16 +29,43 @@ cmake --build build && ./build/solis_sim
 
 The mouse acts as touch. Run the tests with `ctest --test-dir build`. Start in an app with `./build/solis_sim --app counter` (repeat `--app` to have several running, add `--recents` to open recents), and save the screen with `--screenshot out.bmp`.
 
+### Hot reload
+
+`solis_sim_hot` keeps the window open and swaps in the new UI whenever `ui/` is rebuilt, reopening the app you were in:
+
+```sh
+brew install watchexec
+cmake -G Ninja -B build && cmake --build build      # from the repository root
+./build/simulator/solis_sim_hot --app counter &
+watchexec -e c,h,txt -w ui -- cmake --build build --target solis_ui_hot
+```
+
+State held in the apps' own variables (the tap count) resets on each reload, and changes to `simulator/` need a restart. In VS Code, the **Simulator: watch** tasks do all of this. See [docs/architecture.md](docs/architecture.md#hot-reload) for how it works.
+
 ## VS Code
 
 Open the repository root. VS Code offers the C/C++ and CMake Tools extensions (`.vscode/extensions.json`), and CMake Tools builds the root `CMakeLists.txt`, which is the simulator and its tests, into `build/`. The first configure downloads LVGL and takes a while.
 
 - **Build:** `Cmd+Shift+B`.
 - **Run or debug the simulator:** F5 in Run and Debug (`Simulator`, `Simulator: open app…` or `UI tests`). Breakpoints in `ui/` work.
-- **Tasks** (`Tasks: Run Task`): run the simulator, run it on every save (needs `brew install watchexec`), run the tests, and build or flash the firmware. The firmware tasks expect ESP-IDF in `~/esp/esp-idf` and pick the first `/dev/cu.usbmodem*` port.
+- **Tasks** (`Tasks: Run Task`): run the simulator, run it with hot reload on every save (needs `brew install watchexec`), run the tests, and build or flash the firmware. Every task runs under zsh whatever your terminal's shell is. The firmware tasks expect ESP-IDF in `~/esp/esp-idf` and pick the first `/dev/cu.usbmodem*` port.
 - **IntelliSense:** pick `Simulator` or `Firmware` with `C/C++: Select a Configuration`; each reads its build's `compile_commands.json`.
 
 The config assumes an Apple Silicon Mac with Homebrew in `/opt/homebrew`.
+
+## Icons
+
+Icons come from [Phosphor](https://phosphoricons.com) (MIT): all 1,512, in regular and fill weights. Use them by name:
+
+```c
+lv_obj_t *icon = lv_label_create(parent);
+lv_obj_set_style_text_font(icon, &solis_icons_32, 0);   /* sizes: 16, 24, 32, 48 */
+lv_label_set_text(icon, SOLIS_ICON_TIMER);              /* or SOLIS_ICON_TIMER_FILL */
+```
+
+The name is the icon's name on phosphoricons.com in capitals, with `-` as `_`: `hand-tap` is `SOLIS_ICON_HAND_TAP`. For an app's launcher icon, set `.icon = SOLIS_ICON_…`.
+
+Only icons that the code uses are built in. On every build, `tools/icons/generate.mjs` scans `ui/` for `SOLIS_ICON_…` names (outside comments) and generates one LVGL font per size containing just those; the linker then drops any size nothing uses. Stop using an icon and it's gone from the next build. This needs Node.js; the first configure installs the pinned npm packages into `tools/icons/node_modules`. To add a size, add it to `SOLIS_ICON_SIZES` in `ui/CMakeLists.txt`.
 
 ## Adding an app
 
@@ -56,7 +84,7 @@ The config assumes an Apple Silicon Mac with Homebrew in `/opt/homebrew`.
    const solis_app_t hello_app = {
        .id = "hello",
        .name = "Hello",
-       .icon = LV_SYMBOL_HOME,  /* any LV_SYMBOL_* */
+       .icon = SOLIS_ICON_HOUSE,  /* any Phosphor icon, see "Icons" */
        .color = 0x30D158,
        .create = create,
    };

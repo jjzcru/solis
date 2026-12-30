@@ -15,3 +15,6 @@ sdkconfig.old
 !.vscode/launch.json
 !.vscode/c_cpp_properties.json
 !.vscode/extensions.json
+
+# npm packages for the build tools (pinned by tools/*/package-lock.json)
+node_modules/

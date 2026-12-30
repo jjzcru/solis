@@ -23,6 +23,10 @@
 /* Builds the launcher and shows home. Call once, with the LVGL lock held. */
 void solis_launcher_start(void);
 
+/* Undoes start: closes every app and deletes everything the launcher created,
+ * leaving a blank screen. solis_launcher_start can then run again. */
+void solis_launcher_stop(void);
+
 /* Opens `app`, or brings it back if it's already running. */
 void solis_launcher_open(const solis_app_t *app);
 

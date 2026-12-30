@@ -162,11 +162,12 @@ int main(void)
     CHECK(has_label(lv_screen_active(), "Counter"));
     CHECK(has_label(lv_screen_active(), "About"));
 
-    /* Tapping an icon opens the app. */
+    /* Tapping an icon opens the app. Counter is found by its count, not its button
+     * text, so the buttons can be renamed freely. */
     CHECK(tap_text("Counter"));
     settle();
     CHECK(solis_launcher_current() == &counter_app);
-    CHECK(has_label(lv_screen_active(), "Tap me"));
+    CHECK(has_label(lv_screen_active(), "Taps: 0"));
 
     const int32_t center = SOLIS_SCREEN_SIZE / 2;
     tap(center, center + 180); /* below both buttons */
@@ -174,7 +175,7 @@ int main(void)
     tap(center, center);
     tap(center, center);
     CHECK(has_label(lv_screen_active(), "Taps: 2"));
-    CHECK(tap_text("Reset"));
+    tap(center, center + 115); /* the reset button, below the main one */
     CHECK(has_label(lv_screen_active(), "Taps: 0"));
     tap(center, center);
     tap(center, center);
@@ -286,6 +287,32 @@ int main(void)
     solis_launcher_close_all();
     settle();
     CHECK(screen_count() == screens_at_home);
+
+    /* The UI can be torn down and started again (the simulator's hot reload does this),
+     * even mid-transition, leaving nothing of its own behind. */
+    solis_launcher_open(&counter_app);
+    settle();
+    solis_launcher_home();
+    settle();
+    solis_launcher_open(&about_app);
+    settle();
+    solis_launcher_recents(); /* still animating when torn down */
+    run_ms(50);
+    solis_ui_deinit();
+    run_ms(100);
+    /* Only the blank screen replacing home (LVGL counts its three layers as screens too). */
+    CHECK(screen_count() == screens_at_home);
+    CHECK(lv_obj_get_child_count(lv_layer_top()) == 0);
+    CHECK(timer_count() == timers_at_home - 1); /* the status bar timer is gone too */
+    CHECK(!solis_launcher_is_running(&counter_app));
+    CHECK(!solis_launcher_is_running(&about_app));
+    solis_ui_init();
+    settle();
+    CHECK(screen_count() == screens_at_home);
+    CHECK(timer_count() == timers_at_home);
+    CHECK(tap_text("Counter"));
+    settle();
+    CHECK(solis_launcher_current() == &counter_app);
 
     puts("ok");
     return 0;

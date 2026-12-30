@@ -7,3 +7,7 @@
 
 /* Builds the UI on the active screen. Call once, with the LVGL lock held. */
 void solis_ui_init(void);
+
+/* Undoes solis_ui_init: deletes every screen, object and timer the UI created.
+ * The simulator's hot reload calls it before unloading the UI's code. */
+void solis_ui_deinit(void);

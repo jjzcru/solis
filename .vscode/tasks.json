@@ -31,11 +31,26 @@
             "problemMatcher": []
         },
         {
-            // watchexec runs its command with $SHELL, so name the shell explicitly too.
-            "label": "Simulator: watch (rebuild and relaunch on save)",
+            // Hot reload: the window stays open and the UI swaps in on every save in ui/.
+            // watchexec only rebuilds the UI library; solis_sim_hot notices and reloads it.
+            // Stopping the task closes the simulator, and closing the simulator ends the task.
+            // Changes to simulator/ need a restart.
+            "label": "Simulator: watch (hot reload on save)",
             "type": "shell",
             "options": { "shell": { "executable": "/bin/zsh", "args": ["-c"] }, "env": { "PATH": "/opt/homebrew/bin:${env:PATH}" } },
-            "command": "watchexec --shell=zsh -r -e c,h -w ui -w simulator -i 'simulator/build*/**' -- 'cmake --build build && ./build/simulator/solis_sim'",
+            "command": "cmake --build build && { ./build/simulator/solis_sim_hot & sim=$!; watchexec --shell=zsh -e c,h,txt -w ui -- 'cmake --build build --target solis_ui_hot' & watch=$!; trap 'kill $sim $watch 2>/dev/null' EXIT INT TERM HUP; wait $sim; }",
+            "isBackground": true,
+            "problemMatcher": []
+        },
+        {
+            // Hot reload: the window stays open and the UI swaps in on every save in ui/.
+            // watchexec only rebuilds the UI library; solis_sim_hot notices and reloads it.
+            // Stopping the task closes the simulator, and closing the simulator ends the task.
+            // Changes to simulator/ need a restart.
+            "label": "Simulator: watch app… (hot reload on save)",
+            "type": "shell",
+            "options": { "shell": { "executable": "/bin/zsh", "args": ["-c"] }, "env": { "PATH": "/opt/homebrew/bin:${env:PATH}" } },
+            "command": "cmake --build build && { ./build/simulator/solis_sim_hot --app ${input:app} & sim=$!; watchexec --shell=zsh -e c,h,txt -w ui -- 'cmake --build build --target solis_ui_hot' & watch=$!; trap 'kill $sim $watch 2>/dev/null' EXIT INT TERM HUP; wait $sim; }",
             "isBackground": true,
             "problemMatcher": []
         },

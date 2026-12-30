@@ -12,6 +12,7 @@ static lv_obj_t *home_screen;
 static lv_obj_t *recents_screen;
 static launcher_task_t tasks[SOLIS_LAUNCHER_MAX_RUNNING];
 static size_t task_count;
+static lv_timer_t *status_timer;
 
 size_t launcher_task_count(void)
 {
@@ -125,7 +126,30 @@ void solis_launcher_start(void)
     lv_screen_load_anim(home_screen, LV_SCREEN_LOAD_ANIM_NONE, 0, 0, true);
     launcher_gesture_create();
     launcher_gesture_set_back_enabled(false);
-    lv_timer_create(refresh_status, 1000, NULL);
+    status_timer = lv_timer_create(refresh_status, 1000, NULL);
+}
+
+void solis_launcher_stop(void)
+{
+    /* Switch to a plain screen first. This also completes any screen transition in progress. */
+    lv_obj_t *blank = lv_obj_create(NULL);
+    lv_obj_set_style_bg_color(blank, lv_color_black(), 0);
+    lv_screen_load(blank);
+    lv_indev_reset(NULL, NULL);
+
+    while (task_count > 0) {
+        remove_task(task_count - 1, true);
+    }
+    if (recents_screen) {
+        lv_obj_delete(recents_screen);
+        recents_screen = NULL;
+    }
+    lv_obj_delete(home_screen);
+    home_screen = NULL;
+    launcher_gesture_delete();
+    lv_timer_delete(status_timer);
+    status_timer = NULL;
+    view = VIEW_HOME;
 }
 
 void solis_launcher_open(const solis_app_t *app)

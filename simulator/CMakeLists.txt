@@ -30,6 +30,16 @@ add_subdirectory(../ui ui)
 add_executable(solis_sim main.c platform.c)
 target_link_libraries(solis_sim PRIVATE solis_ui)
 
+# solis_sim with hot reload: loads ui/ from solis_ui_hot and reloads it whenever
+# it's rebuilt, without closing the window. It links all of LVGL (not only what
+# it uses itself), because the UI library may use any of it.
+add_executable(solis_sim_hot main.c platform.c)
+target_compile_definitions(solis_sim_hot PRIVATE SOLIS_HOT
+    SOLIS_UI_HOT_PATH="$<TARGET_FILE:solis_ui_hot>")
+target_include_directories(solis_sim_hot PRIVATE $<TARGET_PROPERTY:solis_ui,INTERFACE_INCLUDE_DIRECTORIES>)
+target_link_libraries(solis_sim_hot PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,lvgl>")
+add_dependencies(solis_sim_hot solis_ui_hot)
+
 enable_testing()
 add_executable(test_ui test_ui.c platform.c)
 target_link_libraries(test_ui PRIVATE solis_ui)
