@@ -87,4 +87,4 @@ fi
 step "Done"
 print "    Simulator:   tools/dev/sim.sh run        (or: watch, for hot reload)"
 $with_idf && print "    Board:       tools/dev/fw.sh flash-monitor"
-print "    Docs:        docs/wiki/Home.md"
+print "    Docs:        docs/wiki/Home.md, or the project wiki on GitHub"

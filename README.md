@@ -2,7 +2,7 @@
 
 A small app launcher and apps for the [Waveshare ESP32-S3-Touch-AMOLED-1.75C](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C), a 1.75" round touch screen on an ESP32-S3, built with ESP-IDF and LVGL.
 
-> 📖 **Full documentation lives in [`docs/wiki/`](docs/wiki/Home.md)**, starting at [Home](docs/wiki/Home.md). This README is a quick introduction.
+> 📖 **Full documentation lives in the [project wiki](https://github.com/jjzcru/solis/wiki)**, generated from [`docs/wiki/`](docs/wiki/Home.md). This README is a quick introduction.
 
 - **Launcher** modelled on [ESP-Brookesia](https://github.com/espressif/esp-brookesia)'s Phone system, adapted to the round screen: pages of app icons under a status bar, apps that keep running in the background, edge gestures (up: home; up and hold: recents; right from the left edge: back), and recents cards with snapshots.
 - **Apps:** Face (eyes that follow the motion sensor, with spring physics), Counter (saved across reboots), About.
@@ -75,7 +75,7 @@ The scripts run under zsh from any shell (Nushell included). The same tasks are 
 | `simulator/` | The Mac host: window, hot reload, stand-ins, tests |
 | `firmware/` | The ESP-IDF project for the board |
 | `tools/` | Task scripts (`dev/`) and the icon font generator (`icons/`) |
-| `docs/wiki/` | The documentation; start at [Home](docs/wiki/Home.md) |
+| `docs/wiki/` | The documentation, published to the GitHub wiki |
 
 ## Documentation
 
@@ -89,5 +89,5 @@ The scripts run under zsh from any shell (Nushell included). The same tasks are 
 ## Contributing and releases
 
 - Branches follow git-flow: work lands on `develop` through `feature/*` branches; `main` holds releases, tagged with their version (`0.1.0`). See [Contributing](docs/wiki/Contributing.md).
-- The documentation is `docs/wiki/`: Markdown that GitHub renders when you browse the repository, with links between pages that work there and in any editor. Update it in the same change as the code it describes.
+- The documentation is `docs/wiki/`. The **Wiki** workflow (`.github/workflows/wiki.yml`) publishes it to the GitHub wiki when a pull request into `main` changes it, or when run by hand from the Actions tab.
 

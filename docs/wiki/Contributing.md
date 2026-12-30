@@ -23,11 +23,13 @@
 
 ## Documentation
 
-The documentation is the Markdown in `docs/wiki/`, read in the repository (GitHub renders it, and links between pages work there and in editors). Update it in the same change as the code it describes.
+This wiki is generated from `docs/wiki/` in the repository. Edit the pages there, in the same change as the code they describe. When a pull request into `main` changes `docs/wiki/` (on opening it and on every push to it), the **Wiki** workflow (`.github/workflows/wiki.yml`) mirrors the folder into the GitHub wiki; it can also be run by hand from the Actions tab. Edits made directly in the GitHub wiki are overwritten by the next sync.
+
+To publish docs with a release, open the release as a pull request into `main` (push the `release/<version>` branch and open the PR), let the workflow run, then finish the release.
 
 - One topic per page; page names use `Words-With-Dashes.md`.
-- Link to other pages as `[Title](Page-Name.md)`.
-- New pages go on `Home.md` and in `_Sidebar.md`, the table of contents.
+- Link to other pages as `[Title](Page-Name.md)`; the workflow strips the `.md` so links work in the wiki.
+- New pages go in `_Sidebar.md` and, if they're a main topic, on `Home.md`.
 
 ## Commits
 

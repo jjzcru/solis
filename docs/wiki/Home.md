@@ -1,8 +1,8 @@
-# solis documentation
+# solis wiki
 
 > **solis** is a small app launcher and a set of apps for the [Waveshare ESP32-S3-Touch-AMOLED-1.75C](https://docs.waveshare.com/ESP32-S3-Touch-AMOLED-1.75C), a 1.75" round 466 × 466 touch screen on an ESP32-S3, written in C with [ESP-IDF](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/) and [LVGL](https://lvgl.io) 9.5.
 
-The same UI code runs on the board, in a window on the Mac (with hot reload), and under headless tests. These pages are the reference for how it's built and how to work on it. If you're new, read the first four pages in order; otherwise jump to what you need.
+The same UI code runs on the board, in a window on the Mac (with hot reload), and under headless tests. This wiki is the reference for how it's built and how to work on it. If you're new, read the first four pages in order; otherwise jump to what you need.
 
 ---
 
@@ -51,4 +51,4 @@ The same UI code runs on the board, in a window on the Mac (with hot reload), an
 - **Platform seam:** the UI reaches hardware only through `ui/include/solis_platform.h` and a few sibling headers (`solis_store.h`, `solis_log.h`), each implemented once for the board and once for the simulator.
 - **Tooling:** a Mac simulator with hot reload, headless tests, generated icon fonts, and the same tasks in the terminal, VS Code and Zed.
 
-These pages live in `docs/wiki/` in the repository and are read there, on GitHub or in an editor. See [Contributing](Contributing.md) for how to keep them current.
+This wiki is generated from [`docs/wiki/`](https://github.com/jjzcru/solis/tree/develop/docs/wiki) in the repository; edit it there, not here. See [Contributing](Contributing.md).
