@@ -58,7 +58,7 @@ Most C memory errors only show up as odd behaviour on the board. Run the tests w
 
 ```sh
 cd simulator
-cmake -G Ninja -B build-asan -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+cmake -G Ninja -B build-asan -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer" \
       -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
 cmake --build build-asan && ./build-asan/test_ui && ./build-asan/test_face && ./build-asan/test_store
 ```
