@@ -591,8 +591,10 @@ void solis_platform_network(solis_network_info_t *out)
 
 bool solis_platform_storage(solis_storage_t *out)
 {
-    *out = (solis_storage_t){.firmware = 1792, .firmware_max = 8192,
-                             .saved = 4, .saved_max = 24, .total = 32768};
+    *out = (solis_storage_t){.firmware = 1792, .firmware_max = 8128,
+                             .saved = 4, .saved_max = 24,
+                             .updates = 8128, .files = 16384,
+                             .total = 32768};
     return true;
 }
 
@@ -825,4 +827,99 @@ bool solis_platform_motion(solis_motion_t *out)
     }
     was_jolting = keys.jolt;
     return true;
+}
+
+/* ---- updates: pretend ones ----
+ *
+ * A check takes 1.5 s and an installation 5 s, on LVGL's clock. */
+
+static struct {
+    solis_update_t now;
+    solis_update_info_t offered;
+    bool offers, from_mac, fails;
+    uint32_t since;
+    int checks, kept, restarts;
+} updates;
+
+void sim_update(const char *version, bool from_mac)
+{
+    updates.offers = version != NULL;
+    updates.from_mac = from_mac;
+    updates.offered = (solis_update_info_t){.size = 1900000,
+                                            .notes = "Pretend news."};
+    snprintf(updates.offered.version, sizeof updates.offered.version, "%s",
+             version ? version : "");
+}
+
+void sim_update_fails(bool fails)
+{
+    updates.fails = fails;
+}
+
+int sim_update_checks(void)
+{
+    return updates.checks;
+}
+
+int sim_update_kept(void)
+{
+    return updates.kept;
+}
+
+int sim_restarts(void)
+{
+    return updates.restarts;
+}
+
+void solis_platform_update_check(const char *version)
+{
+    updates.checks++;
+    updates.now = (solis_update_t){.state = SOLIS_UPDATE_CHECKING};
+    updates.since = lv_tick_get();
+    if (updates.offers && !updates.from_mac &&
+        !solis_update_is_newer(updates.offered.version, version)) {
+        updates.offers = false;
+    }
+}
+
+void solis_platform_update_install(void)
+{
+    updates.now.state = SOLIS_UPDATE_INSTALLING;
+    updates.now.percent = 0;
+    updates.since = lv_tick_get();
+}
+
+void solis_platform_update(solis_update_t *out)
+{
+    uint32_t elapsed = lv_tick_elaps(updates.since);
+    if (updates.now.state == SOLIS_UPDATE_CHECKING && elapsed >= 1500) {
+        updates.now.state = updates.fails    ? SOLIS_UPDATE_CHECK_FAILED
+                            : updates.offers ? SOLIS_UPDATE_AVAILABLE
+                                             : SOLIS_UPDATE_CURRENT;
+        if (updates.now.state == SOLIS_UPDATE_AVAILABLE) {
+            updates.now.info = updates.offered;
+            updates.now.from_mac = updates.from_mac;
+        }
+    } else if (updates.now.state == SOLIS_UPDATE_INSTALLING) {
+        updates.now.percent = (int)(elapsed >= 5000 ? 100 : elapsed / 50);
+        if (updates.fails && elapsed >= 2500) {
+            updates.now.state = SOLIS_UPDATE_INSTALL_FAILED;
+        } else if (elapsed >= 5000) {
+            updates.now.state = SOLIS_UPDATE_INSTALLED;
+        }
+    }
+    *out = updates.now;
+}
+
+void solis_platform_update_keep(void)
+{
+    updates.kept++;
+}
+
+/* Nothing restarts: it's as if the new version had just started. */
+void solis_platform_restart(void)
+{
+    updates.restarts++;
+    updates.now = (solis_update_t){0};
+    updates.offers = false;
 }

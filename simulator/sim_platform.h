@@ -54,6 +54,15 @@ void sim_wifi_signal(const char *ssid, int rssi);
 void sim_wifi_refuse(const char *ssid, bool refuse);
 void sim_wifi_rename(const char *ssid, const char *name);
 
+/* What a check for updates finds from now on: NULL for nothing new. And whether
+ * checking and installing fail. Then how many checks there have been, how many
+ * times a version was kept, and how many restarts were asked for. */
+void sim_update(const char *version, bool from_mac);
+void sim_update_fails(bool fails);
+int sim_update_checks(void);
+int sim_update_kept(void);
+int sim_restarts(void);
+
 /* The setup page without a socket: runs one request through the same routes
  * the simulator's server at http://localhost:8080 uses, and returns the reply's
  * status; `body` (may be NULL) gets the reply's body. */

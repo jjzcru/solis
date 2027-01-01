@@ -67,6 +67,8 @@ extern const settings_page_t settings_sound_page;
 /* page_general.c */
 extern const settings_page_t settings_general_page, settings_about_page,
     settings_storage_page, settings_language_page, settings_bluetooth_page;
+/* page_update.c */
+extern const settings_page_t settings_update_page;
 /* page_date_time.c */
 extern const settings_page_t settings_date_time_page, settings_set_time_page,
     settings_time_zone_page, settings_cities_page;

@@ -4,13 +4,14 @@
 tools/dev/sim.sh test      # or: ctest --test-dir build --output-on-failure
 ```
 
-Four test programs, in `simulator/`. They need no window, so they run on a Mac or on Linux:
+Five test programs, in `simulator/`. They need no window, so they run on a Mac or on Linux:
 
 | Test | Covers |
 | --- | --- |
 | `test_ui` | The real UI against a fake display and touchscreen: every navigation path and gesture, apps keeping state in the background, closing from every place, BOOT presses and their fallbacks, Counter saving to the store and Face reading it (with the mood by parity), opening and closing every registered app without leaking screens or timers, the screen fading off and on, the battery's history, alert, charging screen and Low Power Mode, powering off, and tearing the UI down mid-transition and starting it again |
 | `test_face` | The Face model (`face_model.c`) without drawing: springs, tilt, flings, dizziness, surprise, blink rate, moods |
 | `test_store` | The store and its file: types, missing keys, name limits, small buffers, erase, namespaces, reloading from the file (including strings with tabs and newlines) |
+| `test_update` | The description of an [update](Updates.md): what's refused, and which version is newer |
 | `test_rtc` | The clock chip's date conversion (`rtc_time.c`): every day from 2000 to 2099, and refusing a time the chip lost or that isn't a date |
 
 ## Which kind of test

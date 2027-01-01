@@ -16,6 +16,7 @@
 #include "solis_settings.h"
 #include "solis_store.h"
 #include "solis_ui.h"
+#include "solis_updates.h"
 #include "src/display/lv_display_private.h"
 
 extern const solis_app_t counter_app;
@@ -324,6 +325,8 @@ static uint32_t timer_count(void)
             return 1;                                                          \
         }                                                                      \
     } while (0)
+
+static char ssid_now[SOLIS_WIFI_SSID_MAX + 1];
 
 int main(void)
 {
@@ -1402,8 +1405,8 @@ int main(void)
     CHECK(sim_screen_on() && lv_display_is_invalidation_enabled(NULL));
     CHECK(timer_count() ==
           timers_at_home -
-              3); /* the status bar's, the screen timeout's and the battery's
-                     are gone too */
+              4); /* the status bar's, the screen timeout's, the battery's and
+                     the updates' are gone too */
     CHECK(!solis_launcher_is_running(&counter_app));
     CHECK(!solis_launcher_is_running(&about_app));
     CHECK(solis_store_set_i32(SOLIS_SETTINGS_NS, "brightness",
@@ -1964,7 +1967,7 @@ int main(void)
     settle();
     CHECK(tap_text("Storage"));
     settle();
-    CHECK(has_label(lv_screen_active(), "1.8 MB of 8 MB"));
+    CHECK(has_label(lv_screen_active(), "1.8 MB of 7.9 MB"));
     CHECK(has_label(lv_screen_active(), "32 MB"));
     swipe_back();
     settle();
@@ -2010,6 +2013,119 @@ int main(void)
     solis_settings_set_muted(was_muted);
     solis_launcher_close_all();
     settle();
+
+    /* Updates. The running version is kept after a while, once each start. */
+    int kept = sim_update_kept();
+    CHECK(kept > 0);
+    run_ms(SOLIS_UPDATES_KEEP_MS * 2);
+    CHECK(sim_update_kept() == kept);
+    solis_wifi_state_t wifi_now =
+        solis_platform_wifi_state(ssid_now, sizeof ssid_now);
+    if (wifi_now != SOLIS_WIFI_CONNECTED) {
+        solis_settings_set_wifi_enabled(true);
+        run_ms(3000);
+        solis_settings_wifi_join("Solis Home", "solis1234");
+        run_ms(3000);
+    }
+    CHECK(solis_updates_online());
+    solis_screen_set_on(true);
+    sim_battery(80, false, false);
+    sim_update(NULL, false);
+    run_ms(2000);
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("General"));
+    settle();
+    CHECK(tap_text("Software Update"));
+    settle();
+    CHECK(has_label(lv_screen_active(), SOLIS_VERSION));
+    CHECK(tap_text("Check for updates"));
+    run_ms(600);
+    CHECK(has_label(lv_screen_active(), "Checking..."));
+    run_ms(2000);
+    CHECK(has_label(lv_screen_active(), "Solis is up to date."));
+    /* An older release isn't offered; a failed check says so. */
+    sim_update("0.3.0", false);
+    CHECK(tap_text("Check for updates"));
+    run_ms(2500);
+    CHECK(has_label(lv_screen_active(), "Solis is up to date."));
+    sim_update_fails(true);
+    CHECK(tap_text("Check for updates"));
+    run_ms(2500);
+    CHECK(!solis_updates_available());
+    CHECK(has_label(lv_screen_active(),
+                    "Couldn't check for updates. Try again later."));
+    sim_update_fails(false);
+    /* By itself, once a day, and the menus say there's one. */
+    sim_update("9.0.0", false);
+    int checks = sim_update_checks();
+    swipe_back();
+    settle();
+    run_ms(SOLIS_UPDATES_RETRY_MS + 5000); /* the failed one, again */
+    CHECK(sim_update_checks() == checks + 1);
+    solis_screen_set_on(true);
+    run_ms(1000);
+    CHECK(has_label(lv_screen_active(), "9.0.0"));
+    swipe_back();
+    settle();
+    CHECK(has_label(lv_screen_active(), "Update"));
+    run_ms(SOLIS_UPDATES_EVERY_MS / 2);
+    CHECK(sim_update_checks() == checks + 1);
+    run_ms(SOLIS_UPDATES_EVERY_MS / 2 + 5000);
+    CHECK(sim_update_checks() == checks + 2);
+    solis_updates_set_auto(false);
+    run_ms(SOLIS_UPDATES_EVERY_MS + 5000);
+    CHECK(sim_update_checks() == checks + 2);
+    solis_updates_set_auto(true);
+    run_ms(5000);
+    solis_screen_set_on(true);
+    run_ms(1000);
+    /* Not on a low battery, unless it's charging. */
+    CHECK(tap_text("General"));
+    settle();
+    CHECK(tap_text("Software Update"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Pretend news."));
+    CHECK(has_label(lv_screen_active(), "Install now"));
+    sim_battery(SOLIS_UPDATES_MIN_BATTERY - 1, false, false);
+    run_ms(1500);
+    solis_battery_alert_close();
+    CHECK(!has_label(lv_screen_active(), "Install now"));
+    solis_updates_install();
+    run_ms(500);
+    CHECK(!has_label(lv_screen_active(), "Installing..."));
+    sim_battery(80, false, false);
+    run_ms(1500);
+    /* One that fails can be tried again. */
+    sim_update_fails(true);
+    CHECK(tap_text("Install now"));
+    run_ms(1000);
+    CHECK(has_label(lv_screen_active(), "Installing..."));
+    run_ms(3000);
+    CHECK(sim_restarts() == 0 && has_label(lv_screen_active(), "Install now"));
+    sim_update_fails(false);
+    /* The screen stays on meanwhile, and it restarts once it's in. */
+    solis_settings_set_screen_timeout(15);
+    run_ms(9000); /* nearly time for it to turn off */
+    CHECK(solis_screen_is_on());
+    solis_updates_install(); /* not a tap, which would count as use */
+    run_ms(4000);
+    CHECK(solis_screen_is_on() && sim_restarts() == 0);
+    run_ms(3000);
+    CHECK(sim_restarts() == 1);
+    solis_settings_set_screen_timeout(SOLIS_SETTINGS_DEFAULT_SCREEN_TIMEOUT);
+    /* The Mac's, whatever its version. */
+    sim_update("1.1.0-3-gabc1234", true);
+    solis_updates_check();
+    run_ms(2500);
+    CHECK(has_label(lv_screen_active(), "From your Mac"));
+    sim_update(NULL, false);
+    solis_launcher_close_all();
+    settle();
+    sim_battery(80, true, true); /* forget how low it has been */
+    run_ms(SOLIS_BATTERY_CHARGING_MS + 1500);
+    sim_battery(80, false, false);
+    run_ms(1500);
 
     /* The charging screen fades in over what's there, and out. */
     solis_screen_set_on(true);

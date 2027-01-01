@@ -31,6 +31,7 @@ The same UI code runs on the board, in a window on the Mac (with hot reload), an
 | [Motion and Buttons](Motion-and-Buttons.md) | The accelerometer and gyroscope in screen axes, and the BOOT button |
 | [Battery and Power](Battery-and-Power.md) | The battery page, alert and charging screen, Low Power Mode, what slows down with the screen off, powering off |
 | [Wi-Fi and Sound](Wi-Fi-and-Sound.md) | Joining networks, setup from a phone (the setup hotspot), network time, the speaker |
+| [Updates](Updates.md) | New versions over Wi-Fi, from GitHub releases or your Mac; publishing a release |
 
 ## 🛠 Working on it
 

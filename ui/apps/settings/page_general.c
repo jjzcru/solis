@@ -1,7 +1,8 @@
-/* Settings -> General: About, Storage, and Language & Region; Date & Time is in
+/* Settings -> General: About, Storage (Software Update is in page_update.c), and Language & Region; Date & Time is in
  * page_date_time.c. And Bluetooth, until there's more to it. */
 #include "settings_page.h"
 #include "settings_ui.h"
+#include "solis_updates.h"
 
 static void build_about(lv_obj_t *column)
 {
@@ -19,7 +20,7 @@ static void build_about(lv_obj_t *column)
 
     ui_caption(column, "System");
     lv_obj_t *system = ui_card(column);
-    ui_row(system, NULL, 0, "Version", SOLIS_VERSION, false);
+    ui_row(system, NULL, 0, "Version", solis_updates_version(), false);
     ui_row(system, NULL, 0, "Platform", solis_platform_name(), false);
     ui_row(system, NULL, 0, "Firmware", solis_platform_version(), false);
     char lvgl[16];
@@ -105,11 +106,10 @@ static void build_storage(lv_obj_t *column)
     char size[16];
     ui_row(c, NULL, 0, "Flash memory", size_text(st.total, size, sizeof size),
         false);
-    uint32_t set_aside = st.firmware_max + st.saved_max;
-    ui_row(c, NULL, 0, "Not used yet",
-        size_text(st.total > set_aside ? st.total - set_aside : 0, size,
-                  sizeof size),
-        false);
+    ui_row(c, NULL, 0, "Kept for updates",
+           size_text(st.updates, size, sizeof size), false);
+    ui_row(c, NULL, 0, "Not used yet", size_text(st.files, size, sizeof size),
+           false);
 }
 
 static void on_month_first(lv_event_t *e)
@@ -142,6 +142,7 @@ static void build_bluetooth(lv_obj_t *column)
 
 static const settings_page_t *const device[] = {
     &settings_about_page,
+    &settings_update_page,
     &settings_storage_page,
 };
 static const settings_page_t *const region[] = {
@@ -155,12 +156,27 @@ static void build_general(lv_obj_t *column)
     settings_rows(ui_card(column), region, SETTINGS_COUNT(region));
 }
 
+static const char *news(char *out, size_t size)
+{
+    (void)out;
+    (void)size;
+    return solis_updates_available() ? "Update" : "";
+}
+
+static void describe_general(char *out, size_t size)
+{
+    out[0] = '\0';
+    settings_describe_rows(device, SETTINGS_COUNT(device), out, size);
+}
+
 const settings_page_t settings_general_page = {
     .name = "General",
     .icon = SOLIS_ICON_GEAR,
     .color = 0x8E8E93,
     .parent = &settings_home_page,
     .build = build_general,
+    .value = news,
+    .describe = describe_general,
 };
 
 static void describe_about(char *out, size_t size)

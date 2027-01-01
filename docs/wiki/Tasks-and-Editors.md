@@ -7,7 +7,7 @@ Everything you'd run while working lives in three zsh scripts, so the terminal, 
 ```sh
 tools/dev/setup.sh [--no-idf]
 tools/dev/sim.sh build | run [app] | run-app [app] | watch [app] | watch-app [app] | test | reconfigure
-tools/dev/fw.sh  build | flash | monitor | flash-monitor
+tools/dev/fw.sh  build | flash | monitor | flash-monitor | serve
 ```
 
 `setup.sh` installs whatever is missing and builds and tests everything once; see [Getting Started](Getting-Started.md).
@@ -22,6 +22,7 @@ tools/dev/fw.sh  build | flash | monitor | flash-monitor
 | `sim.sh reconfigure` | Reruns CMake |
 | `fw.sh build` | Builds the firmware |
 | `fw.sh flash` / `monitor` / `flash-monitor` | Flashes the board, shows its logs, or both |
+| `fw.sh serve` | Builds the firmware and offers it to the watch over Wi-Fi ([Updates](Updates.md)) |
 
 The scripts:
 
