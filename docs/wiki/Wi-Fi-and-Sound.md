@@ -15,7 +15,7 @@ The watch joins one network at a time, as a station, and keeps **one saved netwo
 | Forget this network | Erases it, and disconnects if it's in use |
 | Set up from phone | The setup hotspot, below |
 
-A network is **saved only after joining it succeeds**, as in ESP-Brookesia, so a mistyped password never replaces a working one. Once joined, **SNTP** sets the clock from `pool.ntp.org`, and the time zone from Settings turns it into local time. The status bar shows signal bars (three above −60 dBm, two above −70, else one).
+A network is **saved only after joining it succeeds**, as in ESP-Brookesia, so a mistyped password never replaces a working one. Once joined, **SNTP** sets the clock from `pool.ntp.org`, and the time zone from Settings turns it into local time; both can be set by hand instead, and the time zone can be found over Wi-Fi too (see [Date and Time](Date-and-Time.md)). The status bar shows signal bars (three above −60 dBm, two above −70, else one).
 
 How it fits together:
 

@@ -4,7 +4,7 @@
  * enough to sit inside the circle, and room at the bottom for the home gesture.
  *
  * Pages: My device, Wi-Fi (and joining a network), Sound, Display &
- * brightness, Battery, Time zone. A page whose hardware is missing shows as
+ * brightness, Battery, General (Date & Time, and the time zones). A page whose hardware is missing shows as
  * unavailable, as Brookesia does without the service. The values themselves
  * live in solis_settings.h. */
 #include <stdio.h>
@@ -13,6 +13,7 @@
 
 #include "solis_app.h"
 #include "solis_battery.h"
+#include "solis_cities.h"
 #include "solis_log.h"
 #include "solis_platform.h"
 #include "solis_settings.h"
@@ -52,7 +53,11 @@ typedef enum {
     PAGE_SOUND,
     PAGE_DISPLAY,
     PAGE_BATTERY,
+    PAGE_GENERAL,
+    PAGE_DATE_TIME, /* under General */
+    PAGE_SET_TIME,  /* under Date & Time, like the next */
     PAGE_TIME_ZONE,
+    PAGE_CITIES, /* of one region, under Time zone */
     PAGE_SCREEN_TIMEOUT, /* Auto-lock, under Battery */
 } page_t;
 
@@ -83,7 +88,19 @@ static page_t parent_of(page_t which)
     if (which == PAGE_WIFI_JOIN || which == PAGE_WIFI_PHONE) {
         return PAGE_WIFI;
     }
-    return which == PAGE_SCREEN_TIMEOUT ? PAGE_BATTERY : PAGE_HOME;
+    switch (which) {
+    case PAGE_SCREEN_TIMEOUT:
+        return PAGE_BATTERY;
+    case PAGE_DATE_TIME:
+        return PAGE_GENERAL;
+    case PAGE_SET_TIME:
+    case PAGE_TIME_ZONE:
+        return PAGE_DATE_TIME;
+    case PAGE_CITIES:
+        return PAGE_TIME_ZONE;
+    default:
+        return PAGE_HOME;
+    }
 }
 
 /* ---- building blocks ---- */
@@ -404,8 +421,8 @@ static void home_page(void)
     }
     nav_row(main_card, PAGE_BATTERY, SOLIS_ICON_BATTERY_HIGH, GOOD_COLOR,
             "Battery", battery);
-    nav_row(main_card, PAGE_TIME_ZONE, SOLIS_ICON_GLOBE, 0x30D158, "Time zone",
-            solis_time_zones[solis_settings_time_zone()].name);
+    nav_row(main_card, PAGE_GENERAL, SOLIS_ICON_GEAR, SUBTLE_COLOR, "General",
+            NULL);
 }
 
 static void device_page(void)
@@ -1006,6 +1023,23 @@ static void last_charge(char *title, size_t title_size, char *detail,
              age[0] ? ", " : "", age);
 }
 
+/* "About 5 h left", or "" if it can't be told. */
+static const char *time_left(char *out, size_t size)
+{
+    int minutes = (int)(solis_battery_left() / 60);
+    if (minutes <= 0) {
+        return "";
+    }
+    if (minutes < 60) {
+        snprintf(out, size, "About %d min left", LV_MAX(minutes / 10 * 10, 10));
+    } else if (minutes < 48 * 60) {
+        snprintf(out, size, "About %d h left", (minutes + 30) / 60);
+    } else {
+        snprintf(out, size, "About %d days left", (minutes + 720) / 1440);
+    }
+    return out;
+}
+
 static uint32_t level_color(int percent)
 {
     return percent <= 20 ? DANGER_COLOR : GOOD_COLOR;
@@ -1141,7 +1175,8 @@ static void time_of(int32_t seconds_ago, char *out, size_t size)
     if (solis_platform_clock(&now)) {
         time_t then = (time_t)(now - seconds_ago);
         localtime_r(&then, &local);
-        snprintf(out, size, "%02d:%02d", local.tm_hour, local.tm_min);
+        solis_settings_format_time(local.tm_hour, local.tm_min, true, out,
+                                   size);
     } else {
         int minutes = (int)(seconds_ago / 60);
         snprintf(out, size, "%d:%02d ago", minutes / 60, minutes % 60);
@@ -1410,6 +1445,16 @@ static void battery_page(void)
         lv_obj_set_style_bg_opa(level, LV_OPA_COVER, 0);
     }
 
+    char left[32];
+    const char *remaining = time_left(left, sizeof left);
+    if (remaining[0]) {
+        lv_obj_set_style_margin_bottom(track, 8, 0);
+        lv_obj_t *label =
+            text(c, remaining, &lv_font_montserrat_14, SUBTLE_COLOR);
+        lv_obj_set_style_margin_left(label, 14, 0);
+        lv_obj_set_style_margin_bottom(label, 12, 0);
+    }
+
     /* The last charge, its details small under it. */
     char title[32], detail[40];
     last_charge(title, sizeof title, detail, sizeof detail);
@@ -1442,8 +1487,8 @@ static void battery_page(void)
     note(column, "Tap a bar in the charts, or slide across them, to see its "
                  "time. Battery percentage shows the charge as a number in the "
                  "battery at the top of the home screen. Low Power Mode makes "
-                 "the screen half as bright and turns it off after 15 "
-                 "seconds, until the watch charges to 80%. Auto-lock turns the "
+                 "the screen half as bright, turns it off after 15 "
+                 "seconds and pauses Raise to wake, until the watch charges to 80%. Auto-lock turns the "
                  "screen off when it isn't being used, which saves battery.");
 }
 
@@ -1477,10 +1522,243 @@ static void screen_timeout_page(void)
     }
 }
 
+/* ---- General: date and time, after the iPhone's pages ---- */
+
+static void general_page(void)
+{
+    header("General", true);
+    nav_row(card(list()), PAGE_DATE_TIME, SOLIS_ICON_CLOCK, ACCENT_COLOR,
+            "Date & Time", NULL);
+}
+
+/* The date and time now, in this time zone. False if the clock isn't set. */
+static bool local_now(struct tm *out)
+{
+    int64_t epoch;
+    if (!solis_platform_clock(&epoch)) {
+        return false;
+    }
+    time_t now = (time_t)epoch;
+    localtime_r(&now, out);
+    return true;
+}
+
+static const char *const months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+
+/* "31 Dec, 21:41", or "Not set". */
+static const char *date_text(char *out, size_t size)
+{
+    struct tm now;
+    if (!local_now(&now)) {
+        return "Not set";
+    }
+    char clock[16];
+    snprintf(out, size, "%d %s, %s", now.tm_mday, months[now.tm_mon],
+             solis_settings_format_time(now.tm_hour, now.tm_min, true, clock,
+                                        sizeof clock));
+    return out;
+}
+
+static const char *zone_text(void)
+{
+    return solis_settings_time_zone_state() == SOLIS_ZONE_FINDING
+               ? "Finding..."
+               : solis_settings_time_zone_name();
+}
+
+/* refresh() redraws the page after each of these. */
+static void on_24_hour(lv_event_t *e)
+{
+    solis_settings_set_24_hour(
+        lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+
+static void on_time_auto(lv_event_t *e)
+{
+    solis_settings_set_time_auto(
+        lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+
+static void on_zone_auto(lv_event_t *e)
+{
+    solis_settings_set_time_zone_auto(
+        lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+
+static void date_time_page(void)
+{
+    header("Date & Time", true);
+    lv_obj_t *column = list();
+    switch_in(row(card(column), NULL, 0, "24-Hour Time", NULL, false),
+              solis_settings_24_hour(), on_24_hour);
+
+    caption(column, "Date and time");
+    lv_obj_t *c = card(column);
+    switch_in(row(c, NULL, 0, "Set automatically", NULL, false),
+              solis_settings_time_auto(), on_time_auto);
+    char date[32];
+    lv_obj_t *now = row(c, NULL, 0, "Now", date_text(date, sizeof date),
+                        !solis_settings_time_auto());
+    lv_obj_set_style_max_width(
+        lv_obj_get_child(now, solis_settings_time_auto() ? -1 : -2), 190, 0);
+    if (!solis_settings_time_auto()) {
+        tap_row(now, on_open, (void *)(intptr_t)PAGE_SET_TIME);
+    }
+
+    caption(column, "Time zone");
+    c = card(column);
+    switch_in(row(c, NULL, 0, "Set automatically", NULL, false),
+              solis_settings_time_zone_auto(), on_zone_auto);
+    lv_obj_t *where = row(c, NULL, 0, "Time zone", zone_text(),
+                          !solis_settings_time_zone_auto());
+    if (!solis_settings_time_zone_auto()) {
+        tap_row(where, on_open, (void *)(intptr_t)PAGE_TIME_ZONE);
+    }
+
+    solis_zone_state_t state = solis_settings_time_zone_state();
+    if (state == SOLIS_ZONE_NO_WIFI) {
+        note(column, "The time zone is found once Wi-Fi is connected.");
+    } else if (state == SOLIS_ZONE_FAILED) {
+        note(column, "Couldn't find the time zone. It will try again.");
+    }
+    note(column, "Both use Wi-Fi. To find the time zone, the watch asks "
+                 "ipinfo.io, which sees its internet address. A time set by "
+                 "hand is lost when the watch powers off.");
+}
+
+/* Setting the clock by hand: a wheel for each part. */
+static struct {
+    lv_obj_t *hour, *minute, *half, *day, *month, *year; /* half: AM/PM */
+} wheels;
+#define FIRST_YEAR 2025 /* before it, the clock counts as not set */
+#define YEARS 25
+
+static lv_obj_t *wheel(lv_obj_t *parent, const char *options, int selected,
+                       int32_t width)
+{
+    lv_obj_t *roller = lv_roller_create(parent);
+    lv_roller_set_options(roller, options, LV_ROLLER_MODE_NORMAL);
+    lv_obj_set_style_bg_opa(roller, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(roller, 0, 0);
+    lv_obj_set_style_text_font(roller, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_color(roller, lv_color_hex(SUBTLE_COLOR), 0);
+    lv_obj_set_style_text_line_space(roller, 16, 0);
+    lv_obj_set_style_bg_color(roller, lv_color_hex(DIVIDER_COLOR),
+                              LV_PART_SELECTED);
+    lv_obj_set_style_text_font(roller, &lv_font_montserrat_24,
+                               LV_PART_SELECTED);
+    lv_obj_set_style_text_color(roller, lv_color_hex(TEXT_COLOR),
+                                LV_PART_SELECTED);
+    lv_roller_set_visible_row_count(roller, 3);
+    lv_roller_set_selected(roller, (uint32_t)selected, LV_ANIM_OFF);
+    lv_obj_set_width(roller, width);
+    /* At either end it stops, and doesn't scroll the page. */
+    lv_obj_remove_flag(roller, LV_OBJ_FLAG_SCROLL_CHAIN_VER);
+    return roller;
+}
+
+/* A wheel of numbers, each with at least `digits` digits. */
+static lv_obj_t *number_wheel(lv_obj_t *parent, int first, int count,
+                              int digits, int selected, int32_t width)
+{
+    char options[60 * 3 + 1];
+    size_t n = 0;
+    for (int i = 0; i < count; i++) {
+        n += (size_t)snprintf(options + n, sizeof options - n, "%s%0*d",
+                              i ? "\n" : "", digits, first + i);
+    }
+    return wheel(parent, options, LV_CLAMP(0, selected - first, count - 1),
+                 width);
+}
+
+static lv_obj_t *wheel_card(lv_obj_t *column)
+{
+    lv_obj_t *c = card(column);
+    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(c, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    return c;
+}
+
+static int days_in(int month, int year) /* month 0..11 */
+{
+    static const int days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    bool leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    return days[month] + (month == 1 && leap);
+}
+
+static void on_set_time(lv_event_t *e)
+{
+    (void)e;
+    int hour = (int)lv_roller_get_selected(wheels.hour);
+    if (wheels.half) { /* 12, 1, 2 ... 11 */
+        hour += lv_roller_get_selected(wheels.half) ? 12 : 0;
+    }
+    int month = (int)lv_roller_get_selected(wheels.month);
+    int year = FIRST_YEAR + (int)lv_roller_get_selected(wheels.year);
+    int day = (int)lv_roller_get_selected(wheels.day) + 1;
+    struct tm local = {.tm_hour = hour,
+                       .tm_min = (int)lv_roller_get_selected(wheels.minute),
+                       .tm_mday = LV_MIN(day, days_in(month, year)),
+                       .tm_mon = month,
+                       .tm_year = year - 1900,
+                       .tm_isdst = -1};
+    solis_platform_set_clock((int64_t)mktime(&local));
+    show(PAGE_DATE_TIME);
+}
+
+static void set_time_page(void)
+{
+    header("Set time", true);
+    lv_obj_t *column = list();
+    struct tm now;
+    if (!local_now(&now)) {
+        now = (struct tm){.tm_hour = 12, .tm_mday = 1, .tm_year = 2027 - 1900};
+    }
+
+    lv_obj_t *c = wheel_card(column);
+    if (solis_settings_24_hour()) {
+        wheels.hour = number_wheel(c, 0, 24, 2, now.tm_hour, 90);
+        wheels.minute = number_wheel(c, 0, 60, 2, now.tm_min, 90);
+        wheels.half = NULL;
+    } else {
+        wheels.hour = wheel(c, "12\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11",
+                            now.tm_hour % 12, 90);
+        wheels.minute = number_wheel(c, 0, 60, 2, now.tm_min, 90);
+        wheels.half = wheel(c, "AM\nPM", now.tm_hour / 12, 90);
+    }
+
+    c = wheel_card(column);
+    wheels.day = number_wheel(c, 1, 31, 1, now.tm_mday, 80);
+    wheels.month = wheel(c,
+                         "Jan\nFeb\nMar\nApr\nMay\nJun\nJul\nAug\nSep\n"
+                         "Oct\nNov\nDec",
+                         now.tm_mon, 100);
+    wheels.year =
+        number_wheel(c, FIRST_YEAR, YEARS, 4, now.tm_year + 1900, 110);
+
+    action_row(card(column), "Set", ACCENT_COLOR, on_set_time);
+}
+
 static void on_time_zone(lv_event_t *e)
 {
     solis_settings_set_time_zone((size_t)(intptr_t)lv_event_get_user_data(e));
     show(PAGE_TIME_ZONE); /* redraw with the new tick */
+}
+
+static const char *region; /* whose cities are shown: "America" */
+
+static void on_region(lv_event_t *e)
+{
+    region = lv_event_get_user_data(e);
+    show(PAGE_CITIES);
+}
+
+static void on_city(lv_event_t *e)
+{
+    solis_settings_set_city(lv_event_get_user_data(e));
+    show(PAGE_TIME_ZONE);
 }
 
 static void time_zone_page(void)
@@ -1488,18 +1766,13 @@ static void time_zone_page(void)
     header("Time zone", true);
     lv_obj_t *column = list();
 
-    const solis_time_zone_t *now =
-        &solis_time_zones[solis_settings_time_zone()];
     caption(column, "Current");
     lv_obj_t *current_card = card(column);
-    row(current_card, SOLIS_ICON_GLOBE, 0x30D158, now->name, NULL, false);
-    solis_status_t st;
-    solis_platform_status(&st);
-    char clock[24] = "Not set";
-    if (st.time_valid) {
-        lv_snprintf(clock, sizeof clock, "%02d:%02d", st.hour, st.minute);
-    }
-    row(current_card, NULL, 0, "Local time", clock, false);
+    row(current_card, SOLIS_ICON_GLOBE, 0x30D158,
+        solis_settings_time_zone_name(), NULL, false);
+    char date[32];
+    wide_value(row(current_card, NULL, 0, "Now", date_text(date, sizeof date),
+                   false));
 
     caption(column, "Common time zones");
     lv_obj_t *options = card(column);
@@ -1511,6 +1784,50 @@ static void time_zone_page(void)
             text(r, SOLIS_ICON_CHECK, &solis_icons_24, ACCENT_COLOR);
         }
         tap_row(r, on_time_zone, (void *)(intptr_t)i);
+    }
+
+    caption(column, "By city");
+    static const char *const regions[] = {
+        "Africa",   "America",   "Antarctica", "Arctic", "Asia",
+        "Atlantic", "Australia", "Europe",     "Indian", "Pacific"};
+    options = card(column);
+    for (size_t i = 0; i < sizeof regions / sizeof regions[0]; i++) {
+        tap_row(row(options, NULL, 0, regions[i], NULL, true), on_region,
+                (void *)regions[i]);
+    }
+}
+
+/* Up to 144 rows, so they're light: one label each. */
+static void cities_page(void)
+{
+    header(region, true);
+    lv_obj_t *c = card(list());
+    size_t n = strlen(region);
+    for (size_t i = 0; i < solis_city_count; i++) {
+        const solis_city_t *city = &solis_cities[i];
+        if (!city->listed || strncmp(city->name, region, n) != 0 ||
+            city->name[n] != '/') {
+            continue;
+        }
+        char name[SOLIS_CITY_MAX + 1];
+        snprintf(name, sizeof name, "%s", city->name + n + 1);
+        for (char *p = name; *p; p++) {
+            *p = *p == '_' ? ' ' : *p;
+        }
+        lv_obj_t *r = text(c, name, &lv_font_montserrat_16,
+                           strcmp(city->name, solis_settings_city()) == 0
+                               ? ACCENT_COLOR
+                               : TEXT_COLOR);
+        lv_obj_set_width(r, LV_PCT(100));
+        lv_obj_set_style_pad_hor(r, 14, 0);
+        lv_obj_set_style_pad_ver(r, 15, 0);
+        lv_obj_set_style_bg_color(r, lv_color_hex(DIVIDER_COLOR),
+                                  LV_STATE_PRESSED);
+        lv_obj_set_style_bg_opa(r, LV_OPA_COVER, LV_STATE_PRESSED);
+        lv_obj_set_style_border_side(r, LV_BORDER_SIDE_BOTTOM, 0);
+        lv_obj_set_style_border_width(r, 1, 0);
+        lv_obj_set_style_border_color(r, lv_color_hex(DIVIDER_COLOR), 0);
+        tap_row(r, on_city, (void *)city->name);
     }
 }
 
@@ -1532,12 +1849,18 @@ static void describe(page_t which, char *out, size_t size)
     } else if (which == PAGE_BATTERY) {
         solis_status_t st;
         solis_platform_status(&st);
-        char title[32], detail[40];
+        char title[32], detail[40], left[32];
         last_charge(title, sizeof title, detail, sizeof detail);
-        snprintf(out, size, "%s|%d|%d|%lu|%s|%s",
+        snprintf(out, size, "%s|%s|%d|%d|%lu|%s|%s",
+                 time_left(left, sizeof left),
                  battery_text(battery, sizeof battery), st.plugged,
                  solis_settings_low_power(),
                  (unsigned long)solis_battery_revision(), title, detail);
+    } else if (which == PAGE_DATE_TIME || which == PAGE_TIME_ZONE) {
+        char date[32];
+        snprintf(out, size, "%s|%s|%d|%d|%d", date_text(date, sizeof date),
+                 zone_text(), (int)solis_settings_time_zone_state(),
+                 solis_settings_time_auto(), solis_settings_24_hour());
     } else if (which == PAGE_SCREEN_TIMEOUT) {
         snprintf(out, size, "%d", solis_settings_low_power());
     } else if (which == PAGE_DEVICE) {
@@ -1649,6 +1972,18 @@ static void show(page_t which)
         break;
     case PAGE_BATTERY:
         battery_page();
+        break;
+    case PAGE_GENERAL:
+        general_page();
+        break;
+    case PAGE_DATE_TIME:
+        date_time_page();
+        break;
+    case PAGE_SET_TIME:
+        set_time_page();
+        break;
+    case PAGE_CITIES:
+        cities_page();
         break;
     case PAGE_TIME_ZONE:
         time_zone_page();

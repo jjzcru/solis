@@ -7,6 +7,10 @@
  *
  *   brightness   1..100 percent          "settings"/"brightness"
  *   time zone    a POSIX TZ string       "settings"/"tz"
+ *                and its city, if chosen by city or found   "settings"/"tz_city"
+ *   find it      0 or 1                  "settings"/"tz_auto"
+ *   set clock    0 or 1                  "settings"/"time_auto"
+ *   24-hour      0 or 1                  "settings"/"h24"
  *   screen off   seconds, 0 never        "settings"/"timeout"
  *   raise wakes  0 or 1                  "settings"/"raise"
  *   tap wakes    0 or 1                  "settings"/"tap"
@@ -78,6 +82,9 @@ void solis_settings_set_low_power(bool on);
 /* The screen timeout in force: the chosen one, or Low Power Mode's. */
 int solis_settings_screen_timeout_now(void);
 
+/* The brightness in force: the chosen one, or Low Power Mode's half of it. */
+int solis_settings_brightness_now(void);
+
 /* Sound. Like brightness, volume applies at once and saves when asked; muting
  * keeps the volume, to come back to. */
 int solis_settings_volume(void);
@@ -85,9 +92,46 @@ void solis_settings_set_volume(int percent, bool save);
 bool solis_settings_muted(void);
 void solis_settings_set_muted(bool muted);
 
-/* Index into solis_time_zones; the first (UTC) if the saved one isn't listed. */
+/* The time zone: one of solis_time_zones, or any city (solis_cities.h). */
+/* Index into solis_time_zones; solis_time_zone_count if it's a city. */
 size_t solis_settings_time_zone(void);
 void solis_settings_set_time_zone(size_t index);
+/* The city, as in solis_cities.h ("America/New_York"); "" if it's not one. */
+const char *solis_settings_city(void);
+/* False if there's no such city; then nothing changes. */
+bool solis_settings_set_city(const char *name);
+/* To show: "US Eastern", or the city, "New York". Good until the next call. */
+const char *solis_settings_time_zone_name(void);
+
+/* Setting the time zone automatically: each time Wi-Fi connects, and once a day
+ * while it stays so, a server is asked where the watch's internet address is
+ * (solis_platform_time_zone_find). Off by default, as that server sees the
+ * address. A failure is tried again after a minute, then less and less often. */
+typedef enum {
+    SOLIS_ZONE_MANUAL,
+    SOLIS_ZONE_NO_WIFI,
+    SOLIS_ZONE_FINDING,
+    SOLIS_ZONE_SET,
+    SOLIS_ZONE_FAILED, /* will be tried again */
+} solis_zone_state_t;
+#define SOLIS_ZONE_RETRY_MIN_MS (60 * 1000)
+#define SOLIS_ZONE_RETRY_MAX_MS (60 * 60 * 1000)
+#define SOLIS_ZONE_AGAIN_MS (24 * 60 * 60 * 1000)
+bool solis_settings_time_zone_auto(void);
+void solis_settings_set_time_zone_auto(bool on);
+solis_zone_state_t solis_settings_time_zone_state(void);
+
+/* Setting the clock automatically, from the internet. On by default. */
+bool solis_settings_time_auto(void);
+void solis_settings_set_time_auto(bool on);
+
+/* 24-hour time. On by default; off is "9:41 PM". */
+bool solis_settings_24_hour(void);
+void solis_settings_set_24_hour(bool on);
+/* A time as the user wants it: "21:41", or "9:41 PM" ("9:41" without `suffix`,
+ * as in an iPhone's status bar). Returns `out`. */
+const char *solis_settings_format_time(int hour, int minute, bool suffix,
+                                       char *out, size_t size);
 
 /* Wi-Fi. Turning it on (here or at startup) rejoins the saved network. When a
  * join fails or a lost connection doesn't come back (the router is off or

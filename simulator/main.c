@@ -128,19 +128,23 @@ static void poll_boot_key(void)
 }
 
 /* The P key stands in for the power button (PWR): a press shorter than 1.5 s
- * is a click when released, as the AXP2101 reports it. Longer is ignored (on
- * the board, holding PWR long enough powers it off). */
+ * is a click when released, as the AXP2101 reports it; held that long, it's a
+ * long press. (On the board, holding PWR longer still powers it off.) */
 static void poll_power_key(void)
 {
-    static bool down;
+    static bool down, long_sent;
     static uint32_t down_at;
     bool pressed = SDL_GetKeyboardState(NULL)[SDL_SCANCODE_P];
     if (pressed && !down) {
         down = true;
         down_at = SDL_GetTicks();
+        long_sent = false;
+    } else if (pressed && !long_sent && SDL_GetTicks() - down_at >= 1500) {
+        long_sent = true;
+        ui.button(SOLIS_BUTTON_PWR, SOLIS_PRESS_LONG);
     } else if (!pressed && down) {
         down = false;
-        if (SDL_GetTicks() - down_at < 1500) {
+        if (!long_sent) {
             ui.button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
         }
     }
@@ -225,6 +229,9 @@ int main(int argc, char **argv)
         poll_boot_key();
         poll_power_key();
         sim_battery_poll();
+        if (sim_powered_off()) {
+            return 0;
+        }
         uint32_t wait_ms = lv_timer_handler();
         SDL_Delay(LV_CLAMP(1, wait_ms, 10));
     }

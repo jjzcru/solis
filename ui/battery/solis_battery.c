@@ -4,6 +4,7 @@
 
 #include "lvgl.h"
 #include "solis_battery_alert.h"
+#include "solis_battery_charging.h"
 #include "solis_log.h"
 #include "solis_platform.h"
 #include "solis_settings.h"
@@ -170,7 +171,8 @@ static void follow_charge(const solis_status_t *status)
     SOLIS_LOGI(TAG, "charged from %d%% to %d%%", charge.from, charge.now);
 }
 
-/* The alert, on the way down past each of these levels. Before follow_use,
+/* The charging screen when the cable goes in, and the end of Low Power Mode.
+ * And the alert, on the way down past each of these levels. Before follow_use,
  * which moves `lowest`: so once each, however the gauge wavers, and not for a
  * level the watch was already under when it started or was unplugged. */
 static void follow_low(const solis_status_t *status)
@@ -179,12 +181,18 @@ static void follow_low(const solis_status_t *status)
     int percent = status->battery_percent;
     if (status->plugged) {
         solis_battery_alert_close();
+        if (charged_to < 0 && lowest >= 0) { /* it was off the cable before */
+            solis_battery_charging_show(percent);
+        }
         if (charged_to >= 0 && charged_to < SOLIS_LOW_POWER_END &&
             percent >= SOLIS_LOW_POWER_END && solis_settings_low_power()) {
             solis_settings_set_low_power(false);
         }
         charged_to = percent;
         return;
+    }
+    if (charged_to >= 0) {
+        solis_battery_charging_close();
     }
     charged_to = -1;
     for (size_t i = 0; i < sizeof levels / sizeof levels[0]; i++) {
@@ -273,6 +281,12 @@ void solis_battery_stop(void)
         save_history();
     }
     solis_battery_alert_close();
+    solis_battery_charging_close();
+}
+
+void solis_battery_save(void)
+{
+    save_history();
 }
 
 /* ---- reading ---- */
@@ -297,6 +311,27 @@ void solis_battery_levels(solis_battery_level_t out[SOLIS_BATTERY_LEVELS])
             .on_charger = slots[i].on_charger,
         };
     }
+}
+
+int32_t solis_battery_left(void)
+{
+    int used = 0;
+    int32_t seconds = 0;
+    for (int i = 0; i < SLOTS; i++) {
+        if (slots[i].on_battery && !slots[i].on_charger) {
+            used += slots[i].used;
+            seconds += i == SLOTS - 1 ? solis_battery_slot_age()
+                                      : SOLIS_BATTERY_SLOT_S;
+        }
+    }
+    solis_status_t status;
+    solis_platform_status(&status);
+    if (status.battery_percent < 0 || status.plugged ||
+        used < SOLIS_BATTERY_LEFT_MIN_USED ||
+        seconds < SOLIS_BATTERY_LEFT_MIN_S) {
+        return -1;
+    }
+    return (int32_t)((int64_t)seconds * status.battery_percent / used);
 }
 
 int32_t solis_battery_slot_age(void)

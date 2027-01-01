@@ -55,6 +55,14 @@ void solis_battery_stop(void);
 void solis_battery_hours(solis_battery_hour_t out[SOLIS_BATTERY_HOURS]);
 /* The level across the same hours, oldest first; the last one is now. */
 void solis_battery_levels(solis_battery_level_t out[SOLIS_BATTERY_LEVELS]);
+/* How long the battery would last, in seconds, used as it was over the last 8
+ * hours; -1 while plugged in, or until there's enough to go by. Quarters of an
+ * hour with any charging in them don't count. */
+#define SOLIS_BATTERY_LEFT_MIN_S (30 * 60)
+#define SOLIS_BATTERY_LEFT_MIN_USED 3 /* percent */
+int32_t solis_battery_left(void);
+/* Saves the history now, before the power goes. */
+void solis_battery_save(void);
 /* How long ago the newest quarter of an hour began, in seconds: the others are
  * SOLIS_BATTERY_SLOT_S each before it. */
 int32_t solis_battery_slot_age(void);

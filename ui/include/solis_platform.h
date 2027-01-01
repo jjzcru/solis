@@ -41,12 +41,37 @@ void solis_platform_set_brightness(int percent);
 /* Turns the screen's light off (false) or back on at the brightness last set.
  * The UI stops drawing while it's off (solis_screen.h); everything else keeps
  * running. Board: the panel's brightness to 0, which turns the AMOLED's light
- * off. Simulator: nothing to do, the UI draws the black itself. */
+ * off, a slower processor, and Wi-Fi that stays joined but listens less often.
+ * Simulator: nothing to do, the UI draws the black itself. */
 void solis_platform_set_screen_on(bool on);
+
+/* Cuts the power. On the board it goes within moments; if this returns and the
+ * UI is still running a while later, it couldn't. In the simulator the window
+ * closes. */
+void solis_platform_power_off(void);
 
 /* The local time zone, as a POSIX TZ string ("CET-1CEST,M3.5.0/2,M10.5.0/3").
  * Local time (solis_platform_status, localtime) follows it from then on. */
 void solis_platform_set_time_zone(const char *posix_tz);
+
+/* Whether the clock is set from the internet (SNTP) whenever there's Wi-Fi. */
+void solis_platform_set_time_auto(bool on);
+/* Sets the clock by hand, in seconds since 1970 (UTC). */
+void solis_platform_set_clock(int64_t epoch);
+
+/* Finds the time zone the watch is in, from its internet address, by asking a
+ * server. Needs Wi-Fi. It returns at once; poll for the outcome. */
+typedef enum {
+    SOLIS_LOOKUP_NONE, /* never asked */
+    SOLIS_LOOKUP_RUNNING,
+    SOLIS_LOOKUP_FOUND,
+    SOLIS_LOOKUP_FAILED,
+} solis_lookup_t;
+#define SOLIS_CITY_MAX 47 /* bytes, without the terminator */
+void solis_platform_time_zone_find(void);
+/* `city` gets the name once found, as in solis_cities.h. It comes from outside:
+ * it may be anything. */
+solis_lookup_t solis_platform_time_zone_found(char *city, size_t size);
 
 /* Free and total heap, in KB, for the recents screen. Returns false if unknown. */
 bool solis_platform_memory(uint32_t *free_kb, uint32_t *total_kb);

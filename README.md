@@ -5,7 +5,7 @@ A small app launcher and apps for the [Waveshare ESP32-S3-Touch-AMOLED-1.75C](ht
 > 📖 **Full documentation lives in the [project wiki](https://github.com/jjzcru/solis/wiki)**, generated from [`docs/wiki/`](docs/wiki/Home.md). This README is a quick introduction.
 
 - **Launcher** modelled on [ESP-Brookesia](https://github.com/espressif/esp-brookesia)'s Phone system, adapted to the round screen: pages of app icons under a status bar, apps that keep running in the background, edge gestures (up: home; up and hold: recents; right from the left edge: back), and recents cards with snapshots.
-- **Apps:** Face (eyes that follow the motion sensor, with spring physics), Counter (saved across reboots), About, and Settings (after ESP-Brookesia's: Wi-Fi with network time and setup from a phone, sound, brightness, time zone, device information).
+- **Apps:** Face (eyes that follow the motion sensor, with spring physics), Counter (saved across reboots), About, and Settings (after ESP-Brookesia's: Wi-Fi with network time and setup from a phone, sound, brightness, battery, date and time, device information).
 - **One UI, several hosts:** the same `ui/` code runs on the board, in a window on the Mac with hot reload, and under headless tests.
 
 ## Getting started
@@ -38,7 +38,7 @@ tools/dev/sim.sh watch face     # hot reload: the window stays open and ui/ swap
 tools/dev/sim.sh test           # the tests
 ```
 
-In the window: the mouse is touch, the **arrow keys** tilt the watch, **Q**/**E** spin it, **space** knocks it, **B** is the BOOT button, **P** the power button (screen off and on), **C** plugs the charger in and out, and holding **R** lowers your arm (let go to raise it: raise to wake). Click the window first so it gets the keys.
+In the window: the mouse is touch, the **arrow keys** tilt the watch, **Q**/**E** spin it, **space** knocks it, **B** is the BOOT button, **P** the power button (screen off and on; hold it to power off), **C** plugs the charger in and out, and holding **R** lowers your arm (let go to raise it: raise to wake). Click the window first so it gets the keys.
 
 ### 4. Flash the board
 
@@ -83,7 +83,7 @@ The scripts run under zsh from any shell (Nushell included). The same tasks are 
 | --- | --- |
 | How it fits together | [Architecture](docs/wiki/Architecture.md), [Project Structure](docs/wiki/Project-Structure.md) |
 | Writing apps | [Apps](docs/wiki/Apps.md), [Launcher](docs/wiki/Launcher.md), [Icons](docs/wiki/Icons.md), [Springs and the Face App](docs/wiki/Springs-and-Face.md) |
-| Platform services | [Storage](docs/wiki/Storage.md), [Logging](docs/wiki/Logging.md), [Motion and Buttons](docs/wiki/Motion-and-Buttons.md), [Wi-Fi and Sound](docs/wiki/Wi-Fi-and-Sound.md) |
+| Platform services | [Storage](docs/wiki/Storage.md), [Logging](docs/wiki/Logging.md), [Motion and Buttons](docs/wiki/Motion-and-Buttons.md), [Battery and Power](docs/wiki/Battery-and-Power.md), [Wi-Fi and Sound](docs/wiki/Wi-Fi-and-Sound.md) |
 | Working on it | [Tasks and Editors](docs/wiki/Tasks-and-Editors.md), [Hot Reload](docs/wiki/Hot-Reload.md), [Testing](docs/wiki/Testing.md), [Board and Firmware](docs/wiki/Board-and-Firmware.md), [Troubleshooting](docs/wiki/Troubleshooting.md), [Contributing](docs/wiki/Contributing.md) |
 
 ## Contributing and releases

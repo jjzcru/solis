@@ -47,9 +47,9 @@ The **B** key, with the same timing rules, in `simulator/main.c`.
 
 ### PWR: the screen off and on
 
-**PWR** is the power button. A click turns the screen off and on, like a phone's side button; it reaches the UI as `solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK)`, and apps never see it. Holding it for several seconds powers the board off: the power chip does that itself, whatever the software does.
+**PWR** is the power button. A click turns the screen off and on, like a phone's side button; it reaches the UI as `solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK)`, and apps never see it. Holding it (`SOLIS_PRESS_LONG`) shows the power off screen (see [Battery and Power](Battery-and-Power.md#powering-off)). Holding it for several seconds powers the board off: the power chip does that itself, whatever the software does.
 
-PWR is wired to the AXP2101 power chip, not a GPIO. `firmware/main/power.c` turns on the chip's power-key interrupt flags (`INTEN2`, `0x41`, bits 3 and 2: short and long press) and a task reads them (`INTSTS2`, `0x49`) ten times a second, clearing what it finds by writing 1s. Those two registers are the driver's only writes, and `write_irq_reg` refuses any other: the chip also makes the supply rails. Presses are handed to the UI like BOOT's, with `lv_async_call` (logged as `PWR: click`). The chip's interrupt pin isn't needed.
+PWR is wired to the AXP2101 power chip, not a GPIO. `firmware/main/power.c` turns on the chip's power-key interrupt flags (`INTEN2`, `0x41`, bits 3 and 2: short and long press) and a task reads them (`INTSTS2`, `0x49`) ten times a second, clearing what it finds by writing 1s. Those two registers are the driver's only writes besides powering off, and `write_irq_reg` refuses any other: the chip also makes the supply rails. Presses are handed to the UI like BOOT's, with `lv_async_call` (logged as `PWR: click`). The chip's interrupt pin isn't needed.
 
 In the simulator, the **P** key is PWR.
 
@@ -60,9 +60,11 @@ Like locking a phone (`ui/screen/solis_screen.c`, `solis_screen.h`):
 | | How |
 | --- | --- |
 | Off | A PWR click, or no touch or button press for the timeout in Settings → Battery → **Auto-lock** (15 s, 30 s, 1 min, 5 min, Never; 30 s by default), or for 15 s in **Low Power Mode** |
-| On | A PWR click, a BOOT press, a tap (Settings → Display → **Tap to wake**, on by default), or **raising the watch** to look at it (**Raise to wake**, on by default). The waking press or tap only wakes: it doesn't reach the app underneath. With Tap to wake off, a touch on the dark screen does nothing at all |
+| On | A PWR click, a BOOT press, a tap (Settings → Display → **Tap to wake**, on by default), or **raising the watch** to look at it (**Raise to wake**, on by default; paused in Low Power Mode). The waking press or tap only wakes: it doesn't reach the app underneath. With Tap to wake off, a touch on the dark screen does nothing at all |
 
-While it's off, everything keeps running (apps, Wi-Fi, the clock) but nothing is drawn: a black cover goes on LVGL's system layer, is drawn once, and then invalidation is switched off (`lv_display_enable_invalidation`), so no change is even recorded. Waking turns it back on and redraws the whole screen. (Pausing LVGL's refresh timer instead doesn't hold: LVGL resumes it by itself on the next change.) On the board, `solis_platform_set_screen_on` also sets the panel's brightness to 0, which turns the AMOLED's light off. The waking tap is ignored until the finger lifts (`lv_indev_wait_release`).
+It fades out over 0.5 s and in over 0.3 s, by the panel's own brightness: blending the whole screen towards black would be slow to draw. The fade eases in and out, and is corrected for the eye (a gamma of 2.2): half the light looks about three quarters as bright, so a straight line would seem to do nothing and then drop at the end. The times are in `solis_screen.h`. From the start of the fade it counts as off, so a touch brings it back. Then the light goes off.
+
+While it's off, everything keeps running (apps, Wi-Fi, the clock) but nothing is drawn: a black cover goes on LVGL's system layer, is drawn once, and then invalidation is switched off (`lv_display_enable_invalidation`), so no change is even recorded. Waking turns it back on and redraws the whole screen. (Pausing LVGL's refresh timer instead doesn't hold: LVGL resumes it by itself on the next change.) On the board, `solis_platform_set_screen_on` also sets the panel's brightness to 0, which turns the AMOLED's light off, slows the processor and makes Wi-Fi listen less often (see [Battery and Power](Battery-and-Power.md#with-the-screen-off)). The waking tap is ignored until the finger lifts (`lv_indev_wait_release`).
 
 ### Raise to wake
 

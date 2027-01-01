@@ -118,8 +118,10 @@ void launcher_home_refresh_status(void)
     solis_platform_status(&status);
 
     if (status.time_valid) {
-        lv_label_set_text_fmt(clock_label, "%02d:%02d", status.hour,
-                              status.minute);
+        char now[16];
+        lv_label_set_text(clock_label, solis_settings_format_time(
+                                           status.hour, status.minute, false,
+                                           now, sizeof now));
     } else {
         lv_label_set_text(clock_label, "--:--");
     }

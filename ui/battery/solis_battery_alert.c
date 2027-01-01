@@ -9,30 +9,9 @@
 #define TAG "battery"
 
 static lv_obj_t *alert;
-static lv_timer_t *lit_timer; /* while it's the alert that lit the screen */
-
-static void stop_lit_timer(void)
-{
-    if (lit_timer) {
-        lv_timer_delete(lit_timer);
-        lit_timer = NULL;
-    }
-}
-
-static void on_lit_long_enough(lv_timer_t *timer)
-{
-    (void)timer;
-    bool untouched =
-        lv_display_get_inactive_time(NULL) >= SOLIS_BATTERY_ALERT_LIT_MS;
-    stop_lit_timer();
-    if (untouched) {
-        solis_screen_set_on(false); /* the alert is there on waking */
-    }
-}
 
 void solis_battery_alert_close(void)
 {
-    stop_lit_timer();
     if (alert) {
         lv_obj_delete(alert);
         alert = NULL;
@@ -42,7 +21,6 @@ void solis_battery_alert_close(void)
 static void on_close(lv_event_t *e)
 {
     (void)e;
-    stop_lit_timer();
     lv_obj_delete_async(alert); /* async: we're in one of its events */
     alert = NULL;
 }
@@ -83,7 +61,6 @@ static void add_button(const char *title, uint32_t color, uint32_t text_color,
 void solis_battery_alert_show(int percent)
 {
     solis_battery_alert_close();
-    bool was_on = solis_screen_is_on();
 
     /* On the top layer, over apps and the edge gestures; clickable, so touches
      * don't reach what's under it. */
@@ -108,11 +85,7 @@ void solis_battery_alert_show(int percent)
     add_button("Close", 0x2C2C2E, 0xFFFFFF, y + (offer ? 220 : 152), on_close);
     SOLIS_LOGI(TAG, "low: %d%%", percent);
 
-    if (!was_on) {
-        solis_screen_set_on(true);
-        lit_timer =
-            lv_timer_create(on_lit_long_enough, SOLIS_BATTERY_ALERT_LIT_MS, NULL);
-    }
+    solis_screen_light_up(SOLIS_BATTERY_ALERT_LIT_MS, 100);
 }
 
 bool solis_battery_alert_visible(void)

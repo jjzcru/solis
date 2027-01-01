@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "lvgl.h"
+#include "solis_cities.h"
 #include "solis_log.h"
 #include "solis_platform.h"
 #include "solis_store.h"
@@ -36,7 +37,11 @@ static bool raise_to_wake = true;
 static bool tap_to_wake = true;
 static bool battery_percentage;
 static bool low_power;
-static size_t time_zone;
+static size_t time_zone; /* solis_time_zone_count: `city` instead */
+static const solis_city_t *city;
+static bool time_zone_auto;
+static bool time_auto = true;
+static bool hours_24 = true;
 static bool wifi_on;
 static int volume = SOLIS_SETTINGS_DEFAULT_VOLUME;
 static bool muted;
@@ -50,6 +55,39 @@ static void apply_volume(void)
 {
     solis_platform_set_volume(muted ? 0 : volume);
 }
+
+static bool load_flag(const char *key, bool by_default)
+{
+    int32_t saved;
+    return solis_store_get_i32(SOLIS_SETTINGS_NS, key, &saved) ? saved != 0
+                                                              : by_default;
+}
+
+static void save_flag(const char *key, bool on)
+{
+    if (!solis_store_set_i32(SOLIS_SETTINGS_NS, key, on)) {
+        SOLIS_LOGE(TAG, "couldn't save %s", key);
+    }
+}
+
+static const solis_city_t *find_city(const char *name)
+{
+    for (size_t i = 0; i < solis_city_count; i++) {
+        if (strcmp(solis_cities[i].name, name) == 0) {
+            return &solis_cities[i];
+        }
+    }
+    return NULL;
+}
+
+/* Looking up the time zone; runs while that's automatic. */
+static struct {
+    lv_timer_t *timer;
+    solis_zone_state_t state;
+    uint32_t done_at; /* the last answer, or failure */
+    uint32_t wait;    /* before the next try after a failure */
+} zone;
+static void start_finding_zone(void);
 
 /* A join waiting for its outcome, saved if it succeeds. */
 static struct {
@@ -85,10 +123,14 @@ static int clamp_brightness(int percent)
     return percent < 1 ? 1 : percent > 100 ? 100 : percent;
 }
 
+int solis_settings_brightness_now(void)
+{
+    return low_power ? clamp_brightness(brightness / 2) : brightness;
+}
+
 static void apply_brightness(void)
 {
-    solis_platform_set_brightness(low_power ? clamp_brightness(brightness / 2)
-                                            : brightness);
+    solis_platform_set_brightness(solis_settings_brightness_now());
 }
 
 void solis_settings_apply(void)
@@ -97,21 +139,33 @@ void solis_settings_apply(void)
     brightness = solis_store_get_i32(SOLIS_SETTINGS_NS, "brightness", &saved)
                      ? clamp_brightness((int)saved)
                      : SOLIS_SETTINGS_DEFAULT_BRIGHTNESS;
-    char tz[64];
+    char tz[64], city_name[SOLIS_CITY_MAX + 1];
     time_zone = 0;
-    if (solis_store_get_str(SOLIS_SETTINGS_NS, "tz", tz, sizeof tz)) {
+    /* By its name, so that new rules in an update are followed. */
+    city = solis_store_get_str(SOLIS_SETTINGS_NS, "tz_city", city_name,
+                               sizeof city_name)
+               ? find_city(city_name)
+               : NULL;
+    if (city) {
+        time_zone = solis_time_zone_count;
+    } else if (solis_store_get_str(SOLIS_SETTINGS_NS, "tz", tz, sizeof tz)) {
         for (size_t i = 0; i < solis_time_zone_count; i++) {
             if (strcmp(solis_time_zones[i].posix, tz) == 0) {
                 time_zone = i;
             }
         }
     }
+    time_zone_auto = load_flag("tz_auto", false);
+    time_auto = load_flag("time_auto", true);
+    hours_24 = load_flag("h24", true);
     int32_t saved_low_power;
     low_power =
         solis_store_get_i32(SOLIS_SETTINGS_NS, "low_power", &saved_low_power) &&
         saved_low_power;
     apply_brightness();
-    solis_platform_set_time_zone(solis_time_zones[time_zone].posix);
+    solis_platform_set_time_zone(city ? city->posix
+                                      : solis_time_zones[time_zone].posix);
+    solis_platform_set_time_auto(time_auto);
     int32_t saved_timeout;
     screen_timeout = SOLIS_SETTINGS_DEFAULT_SCREEN_TIMEOUT;
     if (solis_store_get_i32(SOLIS_SETTINGS_NS, "timeout", &saved_timeout)) {
@@ -143,12 +197,15 @@ void solis_settings_apply(void)
     wifi_on = solis_platform_wifi_available() &&
               solis_store_get_i32(SOLIS_SETTINGS_NS, "wifi_on", &on) && on;
     SOLIS_LOGI(TAG, "brightness %d%%, time zone %s, volume %d%%%s, Wi-Fi %s",
-               brightness, solis_time_zones[time_zone].name, volume,
+               brightness, solis_settings_time_zone_name(), volume,
                muted ? " (muted)" : "", wifi_on ? "on" : "off");
     if (wifi_on) {
         solis_platform_wifi_enable(true);
         rejoin_saved();
         start_retrying();
+    }
+    if (time_zone_auto) {
+        start_finding_zone();
     }
 }
 
@@ -168,6 +225,10 @@ void solis_settings_stop(void)
     if (retry.timer) {
         lv_timer_delete(retry.timer);
         retry.timer = NULL;
+    }
+    if (zone.timer) {
+        lv_timer_delete(zone.timer);
+        zone.timer = NULL;
     }
 }
 
@@ -302,18 +363,178 @@ size_t solis_settings_time_zone(void)
     return time_zone;
 }
 
+static void apply_time_zone(const char *posix)
+{
+    solis_platform_set_time_zone(posix);
+    if (!solis_store_set_str(SOLIS_SETTINGS_NS, "tz", posix)) {
+        SOLIS_LOGE(TAG, "couldn't save the time zone");
+    }
+    SOLIS_LOGI(TAG, "time zone: %s", solis_settings_time_zone_name());
+}
+
 void solis_settings_set_time_zone(size_t index)
 {
     if (index >= solis_time_zone_count) {
         return;
     }
     time_zone = index;
-    solis_platform_set_time_zone(solis_time_zones[index].posix);
-    if (!solis_store_set_str(SOLIS_SETTINGS_NS, "tz",
-                             solis_time_zones[index].posix)) {
-        SOLIS_LOGE(TAG, "couldn't save the time zone");
+    city = NULL;
+    solis_store_erase(SOLIS_SETTINGS_NS, "tz_city");
+    apply_time_zone(solis_time_zones[index].posix);
+}
+
+const char *solis_settings_city(void)
+{
+    return city ? city->name : "";
+}
+
+bool solis_settings_set_city(const char *name)
+{
+    const solis_city_t *wanted = find_city(name);
+    if (!wanted) {
+        return false;
     }
-    SOLIS_LOGI(TAG, "time zone: %s", solis_time_zones[index].name);
+    city = wanted;
+    time_zone = solis_time_zone_count;
+    if (!solis_store_set_str(SOLIS_SETTINGS_NS, "tz_city", city->name)) {
+        SOLIS_LOGE(TAG, "couldn't save the city");
+    }
+    apply_time_zone(city->posix);
+    return true;
+}
+
+const char *solis_settings_time_zone_name(void)
+{
+    if (!city) {
+        return solis_time_zones[time_zone].name;
+    }
+    static char name[SOLIS_CITY_MAX + 1];
+    snprintf(name, sizeof name, "%s", strrchr(city->name, '/') + 1);
+    for (char *c = name; *c; c++) {
+        if (*c == '_') {
+            *c = ' ';
+        }
+    }
+    return name;
+}
+
+/* ---- finding the time zone ---- */
+
+static void ask_zone(void)
+{
+    zone.state = SOLIS_ZONE_FINDING;
+    solis_platform_time_zone_find();
+}
+
+static void zone_tick(lv_timer_t *timer)
+{
+    (void)timer;
+    if (solis_platform_wifi_state(NULL, 0) != SOLIS_WIFI_CONNECTED) {
+        zone.state = SOLIS_ZONE_NO_WIFI;
+        return;
+    }
+    if (zone.state == SOLIS_ZONE_NO_WIFI) { /* just connected */
+        zone.wait = SOLIS_ZONE_RETRY_MIN_MS;
+        ask_zone();
+        return;
+    }
+    if (zone.state != SOLIS_ZONE_FINDING) {
+        bool failed = zone.state == SOLIS_ZONE_FAILED;
+        if (lv_tick_elaps(zone.done_at) >=
+            (failed ? zone.wait : SOLIS_ZONE_AGAIN_MS)) {
+            if (failed) {
+                zone.wait = LV_MIN(zone.wait * 2, SOLIS_ZONE_RETRY_MAX_MS);
+            }
+            ask_zone();
+        }
+        return;
+    }
+    char name[SOLIS_CITY_MAX + 1];
+    solis_lookup_t outcome = solis_platform_time_zone_found(name, sizeof name);
+    if (outcome == SOLIS_LOOKUP_RUNNING) {
+        return;
+    }
+    zone.done_at = lv_tick_get();
+    zone.state = SOLIS_ZONE_FAILED;
+    if (outcome == SOLIS_LOOKUP_FOUND) {
+        /* Saved only when it changes, to spare the flash. */
+        if (strcmp(name, solis_settings_city()) == 0 ||
+            solis_settings_set_city(name)) {
+            zone.state = SOLIS_ZONE_SET;
+            zone.wait = SOLIS_ZONE_RETRY_MIN_MS;
+        } else {
+            SOLIS_LOGW(TAG, "found an unknown time zone");
+        }
+    }
+}
+
+static void start_finding_zone(void)
+{
+    zone.state = SOLIS_ZONE_NO_WIFI;
+    if (!zone.timer) {
+        zone.timer = lv_timer_create(zone_tick, 1000, NULL);
+    }
+}
+
+bool solis_settings_time_zone_auto(void)
+{
+    return time_zone_auto;
+}
+
+void solis_settings_set_time_zone_auto(bool on)
+{
+    time_zone_auto = on;
+    save_flag("tz_auto", on);
+    SOLIS_LOGI(TAG, "time zone set %s", on ? "automatically" : "by hand");
+    if (on) {
+        start_finding_zone();
+    } else if (zone.timer) {
+        lv_timer_delete(zone.timer);
+        zone.timer = NULL;
+    }
+}
+
+solis_zone_state_t solis_settings_time_zone_state(void)
+{
+    return time_zone_auto ? zone.state : SOLIS_ZONE_MANUAL;
+}
+
+bool solis_settings_time_auto(void)
+{
+    return time_auto;
+}
+
+void solis_settings_set_time_auto(bool on)
+{
+    time_auto = on;
+    save_flag("time_auto", on);
+    solis_platform_set_time_auto(on);
+    SOLIS_LOGI(TAG, "clock set %s", on ? "automatically" : "by hand");
+}
+
+bool solis_settings_24_hour(void)
+{
+    return hours_24;
+}
+
+void solis_settings_set_24_hour(bool on)
+{
+    hours_24 = on;
+    save_flag("h24", on);
+}
+
+const char *solis_settings_format_time(int hour, int minute, bool suffix,
+                                       char *out, size_t size)
+{
+    if (hours_24) {
+        snprintf(out, size, "%02d:%02d", hour, minute);
+    } else {
+        snprintf(out, size, "%d:%02d%s", hour % 12 ? hour % 12 : 12, minute,
+                 !suffix     ? ""
+                 : hour < 12 ? " AM"
+                             : " PM");
+    }
+    return out;
 }
 
 /* ---- Wi-Fi ---- */
