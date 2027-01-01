@@ -22,7 +22,7 @@ set(SOLIS_UI_SRCS
 # 21 is for the lock beside a 24 px Wi-Fi icon: Phosphor's lock is taller in its
 # box (864 of 1024 units against the Wi-Fi fan's 768), so 21 px makes them the
 # same height (about 18 px).
-set(SOLIS_ICON_SIZES 16 21 24 32 48)
+set(SOLIS_ICON_SIZES 12 16 21 24 32 48)
 include("${CMAKE_CURRENT_LIST_DIR}/../tools/icons/icons.cmake")
 
 # The version in solis.json, shown in Settings -> My device. Not in ESP-IDF's

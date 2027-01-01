@@ -84,6 +84,52 @@ static int has_label(lv_obj_t *parent, const char *text)
     return find_label(parent, text) != NULL;
 }
 
+/* Whether a label showing `text` can be seen: has_label finds hidden ones too. */
+static int shows(const char *text)
+{
+    lv_obj_t *label = find_label(lv_screen_active(), text);
+    return label && lv_obj_is_visible(label);
+}
+
+/* The status bar's clock: the label reading like "12:34" or "--:--". */
+static lv_obj_t *find_clock(lv_obj_t *parent)
+{
+    for (uint32_t i = 0; i < lv_obj_get_child_count(parent); i++) {
+        lv_obj_t *child = lv_obj_get_child(parent, (int32_t)i);
+        if (lv_obj_check_type(child, &lv_label_class)) {
+            const char *text = lv_label_get_text(child);
+            if (strlen(text) == 5 && text[2] == ':') {
+                return child;
+            }
+        }
+        lv_obj_t *found = find_clock(child);
+        if (found) {
+            return found;
+        }
+    }
+    return NULL;
+}
+
+/* The width of home's battery, whose number (maybe hidden) is `number`. */
+static int32_t battery_width(const char *number)
+{
+    lv_obj_t *label = find_label(lv_screen_active(), number);
+    return label ? lv_obj_get_width(lv_obj_get_parent(lv_obj_get_parent(label)))
+                 : 0;
+}
+
+/* Whether the clock is in the middle of the screen, give or take a pixel. */
+static int clock_centred(void)
+{
+    lv_obj_t *clock = find_clock(lv_screen_active());
+    if (!clock) {
+        return 0;
+    }
+    lv_area_t a;
+    lv_obj_get_coords(clock, &a);
+    return LV_ABS(a.x1 + a.x2 + 1 - SOLIS_SCREEN_SIZE) <= 2;
+}
+
 /* Taps the middle of the label showing `text`, like a finger would. */
 static int tap_text(const char *text)
 {
@@ -1067,6 +1113,14 @@ int main(void)
     CHECK(hours[newest].used == 16);
     CHECK(has_label(lv_screen_active(), "16%"));
     CHECK(has_label(lv_screen_active(), "16% used"));
+    /* The level, each quarter of an hour. */
+    solis_battery_level_t levels[SOLIS_BATTERY_LEVELS];
+    const int latest = SOLIS_BATTERY_LEVELS - 1;
+    solis_battery_levels(levels);
+    CHECK(has_label(lv_screen_active(), "Battery level"));
+    CHECK(levels[latest].percent == 84 && !levels[latest].on_charger);
+    CHECK(levels[latest - 4].percent == 100);
+    CHECK(levels[0].percent == -1);
     /* A failed read changes nothing. */
     sim_battery(-1, false, false);
     run_ms(2000);
@@ -1077,12 +1131,20 @@ int main(void)
     run_ms(1000);
 
     /* Battery percentage: off by default, saved, and it puts the number in
-     * home's status bar in place of the icon. */
+     * the battery in home's status bar. */
     CHECK(!solis_settings_battery_percentage());
     solis_launcher_home();
     settle();
-    CHECK(!has_label(lv_screen_active(), "84%"));
-    CHECK(has_label(lv_screen_active(), SOLIS_ICON_BATTERY_HIGH));
+    CHECK(!shows("84"));
+    CHECK(!shows(SOLIS_ICON_LIGHTNING_FILL));
+    int32_t width = battery_width("84");
+    CHECK(width > 0);
+    sim_battery(84, true, true);
+    run_ms(1500);
+    CHECK(!shows("84") && shows(SOLIS_ICON_LIGHTNING_FILL));
+    CHECK(battery_width("84") == width);
+    sim_battery(84, false, false);
+    run_ms(1500);
     solis_launcher_open(&settings_app);
     settle();
     lv_obj_t *percentage = find_class(lv_screen_active(), &lv_switch_class);
@@ -1098,16 +1160,22 @@ int main(void)
         percentage_saved == 1);
     solis_launcher_close_all();
     settle();
-    CHECK(has_label(lv_screen_active(), "84%"));
-    CHECK(!has_label(lv_screen_active(), SOLIS_ICON_BATTERY_HIGH));
-    lv_obj_t *bolt = find_label(lv_screen_active(), SOLIS_ICON_LIGHTNING_FILL);
-    CHECK(bolt && lv_obj_has_flag(bolt, LV_OBJ_FLAG_HIDDEN));
+    CHECK(shows("84") && battery_width("84") == width);
+    CHECK(!shows(SOLIS_ICON_LIGHTNING_FILL));
     sim_battery(84, true, true);
     run_ms(1500);
-    CHECK(!lv_obj_has_flag(bolt, LV_OBJ_FLAG_HIDDEN));
+    CHECK(shows("84") && shows(SOLIS_ICON_LIGHTNING_FILL));
+    /* The battery takes the same space with a number, a bolt, or neither. */
+    CHECK(battery_width("84") == width);
+    /* The clock stays in the middle, whatever is beside it. */
+    CHECK(clock_centred());
+    sim_battery(-1, false, false);
+    run_ms(1500);
+    CHECK(!shows("84") && !shows(SOLIS_ICON_LIGHTNING_FILL));
+    CHECK(clock_centred());
     sim_battery(84, false, false);
     run_ms(1500);
-    CHECK(lv_obj_has_flag(bolt, LV_OBJ_FLAG_HIDDEN));
+    CHECK(shows("84") && !shows(SOLIS_ICON_LIGHTNING_FILL));
 
     /* The UI can be torn down and started again (the simulator's hot reload does this),
      * even mid-transition, leaving nothing of its own behind. */
@@ -1157,6 +1225,9 @@ int main(void)
     CHECK(solis_battery_last_charge(&charged) && charged.age_s >= 60 * 60);
     solis_battery_hours(hours);
     CHECK(hours[newest].used == 0 && hours[newest - 1].used == 16);
+    solis_battery_levels(levels);
+    CHECK(levels[latest].percent == 60 && levels[latest - 1].percent == -1);
+    CHECK(levels[latest - 4].percent == 84 || levels[latest - 5].percent == 84);
     CHECK(solis_settings_battery_percentage());
     /* Wi-Fi comes back on by itself and rejoins the saved network. */
     CHECK(solis_platform_wifi_state(ssid, sizeof ssid) ==

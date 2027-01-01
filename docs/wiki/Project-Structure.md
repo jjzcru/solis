@@ -16,7 +16,7 @@ solis/
 │   │   ├── solis_launcher.h    the launcher's API
 │   │   ├── solis_app.h         the app interface and the registry
 │   │   ├── solis_spring.h      damped springs for animation (header only)
-│   │   ├── solis_battery.h     battery usage per hour, and the last charge
+│   │   ├── solis_battery.h     battery level and usage over 8 hours, and the last charge
 │   │   ├── solis_settings.h    system settings: brightness, screen timeout, time zone, sound, Wi-Fi
 │   │   ├── solis_screen.h      the screen off and on, like locking a phone
 │   │   └── solis_chime.h       the chime's samples, shared by board and simulator

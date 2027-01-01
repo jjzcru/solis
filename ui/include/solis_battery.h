@@ -1,8 +1,8 @@
 #pragma once
 
 /*
- * The battery over time, for Settings -> Battery: how much was used in each of
- * the last 8 hours, and the last charge. Watches solis_platform_status once a second,
+ * The battery over time, for Settings -> Battery: the level and how much was
+ * used across the last 8 hours, and the last charge. Watches solis_platform_status once a second,
  * with the screen off too.
  *
  * Time is counted from startup, so it works before the clock is set (the board
@@ -25,6 +25,7 @@
 /* Recorded in quarters of an hour, so the hours, which count back from now,
  * move along every 15 minutes. */
 #define SOLIS_BATTERY_SLOT_S (15 * 60)
+#define SOLIS_BATTERY_LEVELS (SOLIS_BATTERY_HOURS * 3600 / SOLIS_BATTERY_SLOT_S)
 
 /* With neither on_battery nor on_charger, nothing is known about the hour: the
  * watch was off, or hadn't started recording. */
@@ -34,6 +35,12 @@ typedef struct {
         on_battery; /* some of it was off the charger, so `used` means something */
     bool on_charger; /* some of it was plugged in */
 } solis_battery_hour_t;
+
+/* A quarter of an hour. */
+typedef struct {
+    int percent;     /* the last level in it; -1 if nothing is known */
+    bool on_charger; /* some of it was plugged in */
+} solis_battery_level_t;
 
 typedef struct {
     int from, to;  /* percent, when it started and when it was unplugged */
@@ -45,7 +52,9 @@ void solis_battery_stop(void);
 
 /* The last SOLIS_BATTERY_HOURS hours, oldest first; the last one ends now. */
 void solis_battery_hours(solis_battery_hour_t out[SOLIS_BATTERY_HOURS]);
-/* Goes up whenever the hours change. */
+/* The level across the same hours, oldest first; the last one is now. */
+void solis_battery_levels(solis_battery_level_t out[SOLIS_BATTERY_LEVELS]);
+/* Goes up whenever the hours or the levels change. */
 uint32_t solis_battery_revision(void);
 /* The last charge that added something and ended; false if none yet. */
 bool solis_battery_last_charge(solis_battery_charge_t *out);

@@ -1009,7 +1009,7 @@ static uint32_t level_color(int percent)
     return percent <= 20 ? DANGER_COLOR : GOOD_COLOR;
 }
 
-/* The chart: a bar for each hour, as high as what was used in it, with the
+/* The usage chart: a bar for each hour, as high as what was used in it, with the
  * number above; a strip under the hours on the charger. No bar and a strip is
  * an hour spent charging; a grey dash is an hour nothing is known about. */
 #define CHART_WIDTH (COLUMN_WIDTH - 28)
@@ -1039,6 +1039,96 @@ static void chart_text(lv_obj_t *c, const char *string, int32_t x, int32_t y,
     lv_obj_set_width(label, 60);
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_pos(label, x - 30, y);
+}
+
+/* Under both charts: the hours, and what the strip means if there is one. Sets
+ * the card's height to fit. */
+static void chart_legend(lv_obj_t *c, int32_t left, int32_t width, int32_t base,
+                         bool charged)
+{
+    const int32_t below = base + 14;
+    chart_text(c, "8 h ago", left + 26, below, SUBTLE_COLOR);
+    chart_text(c, "4 h ago", left + width / 2, below, SUBTLE_COLOR);
+    chart_text(c, "Now", left + width - 15, below, SUBTLE_COLOR);
+    if (charged) {
+        block(c, left, below + 30, 16, 4, 0, CHARGE_COLOR);
+        lv_obj_t *key =
+            text(c, "On the charger", &lv_font_montserrat_14, SUBTLE_COLOR);
+        lv_obj_set_pos(key, left + 24, below + 23);
+    }
+    lv_obj_set_height(c, below + (charged ? 52 : 30));
+}
+
+/* The level chart: a bar for each quarter of an hour, red when low, over lines
+ * at 0, 50 and 100%. Drawn by hand as one object, as it would take up to 64. */
+#define LEVEL_BAR_WIDTH 6
+#define LEVEL_STEP 8
+#define LEVEL_WIDTH (SOLIS_BATTERY_LEVELS * LEVEL_STEP)
+
+static void fill(lv_layer_t *layer, int32_t x, int32_t y, int32_t w, int32_t h,
+                 int32_t radius, uint32_t color)
+{
+    lv_draw_rect_dsc_t dsc;
+    lv_draw_rect_dsc_init(&dsc);
+    dsc.bg_color = lv_color_hex(color);
+    dsc.radius = radius;
+    const lv_area_t area = {x, y, x + w - 1, y + h - 1};
+    lv_draw_rect(layer, &dsc, &area);
+}
+
+static void draw_levels(lv_event_t *e)
+{
+    lv_layer_t *layer = lv_event_get_layer(e);
+    lv_area_t a;
+    lv_obj_get_coords(lv_event_get_target(e), &a);
+    for (int i = 0; i <= 2; i++) {
+        fill(layer, a.x1, a.y1 + i * CHART_BARS_HEIGHT / 2, LEVEL_WIDTH, 1, 0,
+             DIVIDER_COLOR);
+    }
+    solis_battery_level_t levels[SOLIS_BATTERY_LEVELS];
+    solis_battery_levels(levels);
+    for (int i = 0; i < SOLIS_BATTERY_LEVELS; i++) {
+        const int32_t x = a.x1 + i * LEVEL_STEP;
+        if (levels[i].percent >= 0) {
+            int32_t h = LV_MAX(levels[i].percent * CHART_BARS_HEIGHT / 100, 2);
+            fill(layer, x + 1, a.y1 + CHART_BARS_HEIGHT - h, LEVEL_BAR_WIDTH, h,
+                 h > 4 ? 2 : 0, level_color(levels[i].percent));
+        }
+        if (levels[i].on_charger) {
+            fill(layer, x, a.y1 + CHART_BARS_HEIGHT + 4, LEVEL_STEP, 4, 0,
+                 CHARGE_COLOR);
+        }
+    }
+}
+
+static void level_chart(lv_obj_t *column)
+{
+    solis_battery_level_t levels[SOLIS_BATTERY_LEVELS];
+    solis_battery_levels(levels);
+    bool charged = false;
+    for (int i = 0; i < SOLIS_BATTERY_LEVELS; i++) {
+        charged |= levels[i].on_charger;
+    }
+
+    lv_obj_t *c = card(column);
+    lv_obj_set_layout(c, LV_LAYOUT_NONE); /* placed by hand, not in rows */
+    lv_obj_t *title =
+        text(c, "Battery level", &lv_font_montserrat_16, TEXT_COLOR);
+    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 14, 12);
+
+    const int32_t left = 14, top = 48;
+    lv_obj_t *chart = box(c);
+    lv_obj_set_pos(chart, left, top);
+    lv_obj_set_size(chart, LEVEL_WIDTH, CHART_BARS_HEIGHT + 8);
+    lv_obj_add_event_cb(chart, draw_levels, LV_EVENT_DRAW_MAIN, NULL);
+    static const char *const lines[] = {"100%", "50%", "0%"};
+    for (int i = 0; i <= 2; i++) {
+        lv_obj_t *line =
+            text(c, lines[i], &lv_font_montserrat_14, SUBTLE_COLOR);
+        lv_obj_set_pos(line, left + LEVEL_WIDTH + 6,
+                       top + i * CHART_BARS_HEIGHT / 2 - 8);
+    }
+    chart_legend(c, left, LEVEL_WIDTH, top + CHART_BARS_HEIGHT, charged);
 }
 
 static void usage_chart(lv_obj_t *column)
@@ -1086,17 +1176,7 @@ static void usage_chart(lv_obj_t *column)
     }
     block(c, left, base, CHART_STEP * SOLIS_BATTERY_HOURS, 1, 0, DIVIDER_COLOR);
 
-    const int32_t below = base + 14;
-    chart_text(c, "8 h ago", left + 26, below, SUBTLE_COLOR);
-    chart_text(c, "4 h ago", left + 4 * CHART_STEP, below, SUBTLE_COLOR);
-    chart_text(c, "Now", left + 8 * CHART_STEP - 15, below, SUBTLE_COLOR);
-    if (charged) { /* what the strip means */
-        block(c, left, below + 30, 16, 4, 0, CHARGE_COLOR);
-        lv_obj_t *key =
-            text(c, "On the charger", &lv_font_montserrat_14, SUBTLE_COLOR);
-        lv_obj_set_pos(key, left + 24, below + 23);
-    }
-    lv_obj_set_height(c, below + (charged ? 52 : 30));
+    chart_legend(c, left, CHART_STEP * SOLIS_BATTERY_HOURS, base, charged);
 }
 
 static void on_battery_percentage(lv_event_t *e)
@@ -1169,6 +1249,7 @@ static void battery_page(void)
     text(r, detail, &lv_font_montserrat_14, SUBTLE_COLOR);
 
     caption(column, "Last 8 hours");
+    level_chart(column);
     usage_chart(column);
 
     caption(column, "Options");
@@ -1180,10 +1261,9 @@ static void battery_page(void)
     nav_row(options, PAGE_SCREEN_TIMEOUT, SOLIS_ICON_LOCK_SIMPLE_FILL, 0x5E5CE6,
             "Auto-lock",
             timeout_name(solis_settings_screen_timeout(), after, sizeof after));
-    note(column, "Battery percentage shows the charge as a number at the top "
-                 "of the home screen, instead of the icon. Auto-lock turns "
-                 "the screen off when it isn't being used, which saves "
-                 "battery.");
+    note(column, "Battery percentage shows the charge as a number in the "
+                 "battery at the top of the home screen. Auto-lock turns the "
+                 "screen off when it isn't being used, which saves battery.");
 }
 
 static void on_screen_timeout(lv_event_t *e)

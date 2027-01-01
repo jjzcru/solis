@@ -11,12 +11,13 @@
 #define CHECK_MS 1000
 #define SLOT_MS (SOLIS_BATTERY_SLOT_S * 1000u)
 #define SLOTS_PER_HOUR (3600 / SOLIS_BATTERY_SLOT_S)
-#define SLOTS (SOLIS_BATTERY_HOURS * SLOTS_PER_HOUR)
+#define SLOTS SOLIS_BATTERY_LEVELS
 
 /* A quarter of an hour. Both flags 0: nothing known. */
 typedef struct {
     uint8_t used; /* percent, off the charger */
     uint8_t on_battery, on_charger;
+    uint8_t percent; /* the last level */
 } slot_t;
 
 /* As stored. */
@@ -106,13 +107,15 @@ static void restore_history(int64_t now)
 
 /* ---- watching ---- */
 
-/* Adds to the newest slot what was used since the last look. Only a new lowest
+/* Records the level in the newest slot, and adds what was used since the last
+ * look. Only a new lowest
  * level counts: the gauge can waver between two values, and each dip would
  * add up. */
 static void follow_use(const solis_status_t *status)
 {
     slot_t *slot = &slots[SLOTS - 1];
     slot_t was = *slot;
+    slot->percent = (uint8_t)status->battery_percent;
     int percent = status->battery_percent;
     if (status->plugged) {
         slot->on_charger = 1;
@@ -253,6 +256,17 @@ void solis_battery_hours(solis_battery_hour_t out[SOLIS_BATTERY_HOURS])
         hour->used += slots[i].used;
         hour->on_battery |= slots[i].on_battery;
         hour->on_charger |= slots[i].on_charger;
+    }
+}
+
+void solis_battery_levels(solis_battery_level_t out[SOLIS_BATTERY_LEVELS])
+{
+    for (int i = 0; i < SLOTS; i++) {
+        bool known = slots[i].on_battery || slots[i].on_charger;
+        out[i] = (solis_battery_level_t){
+            .percent = known ? slots[i].percent : -1,
+            .on_charger = slots[i].on_charger,
+        };
     }
 }
 

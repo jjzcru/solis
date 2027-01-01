@@ -61,8 +61,8 @@ void solis_settings_set_raise_to_wake(bool on);
 bool solis_settings_tap_to_wake(void);
 void solis_settings_set_tap_to_wake(bool on);
 
-/* Battery percentage: home's status bar shows the level as a number instead of
- * the battery icon. Off by default. */
+/* Battery percentage: home's status bar shows the level as a number in the
+ * battery. Off by default. */
 bool solis_settings_battery_percentage(void);
 void solis_settings_set_battery_percentage(bool on);
 
