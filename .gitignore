@@ -21,3 +21,8 @@ node_modules/
 
 # Personal build settings (start from .env.example)
 .env
+
+# This Mac's key for updating the watch over Wi-Fi (tools/dev/fw.sh makes it)
+firmware/update-key.pem
+firmware/update-key.pub
+__pycache__/

@@ -24,6 +24,7 @@
 #include "clock_chip.h"
 #include "power.h"
 #include "sound.h"
+#include "update.h"
 #include "wifi.h"
 #include "solis_log.h"
 #include "solis_platform.h"
@@ -203,6 +204,11 @@ bool solis_platform_storage(solis_storage_t *out)
     out->firmware = image / 1024;
     out->firmware_max = app->size / 1024;
     out->total = flash / 1024;
+    const esp_partition_t *other = esp_ota_get_next_update_partition(NULL);
+    out->updates = other && other != app ? other->size / 1024 : 0;
+    const esp_partition_t *files = esp_partition_find_first(
+        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "files");
+    out->files = files ? files->size / 1024 : 0;
     nvs_stats_t nvs;
     if (nvs_get_stats(NULL, &nvs) == ESP_OK) { /* entries of 32 bytes */
         out->saved = (nvs.used_entries * 32 + 1023) / 1024;
@@ -382,6 +388,7 @@ void app_main(void)
 {
     power_saving_init();
     store_init(); /* before the UI: apps load their saved state when they open */
+    update_init();
 
     if (!bsp_display_start()) {
         ESP_LOGE("solis", "display failed to start");

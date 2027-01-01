@@ -5,6 +5,7 @@
 #   tools/dev/fw.sh flash           build if needed and flash the board
 #   tools/dev/fw.sh monitor         show the board's logs (exit with Ctrl+])
 #   tools/dev/fw.sh flash-monitor   both
+#   tools/dev/fw.sh serve           build, and offer it to the watch over Wi-Fi
 #
 # Sets up ESP-IDF itself (from $IDF_PATH, or ~/esp/esp-idf) with Homebrew's
 # Python 3.12, and finds the board's port.
@@ -55,13 +56,32 @@ port() {
     echo "${ports[1]}"
 }
 
+# This Mac's key, made once. The watch learns the public half from a build flashed
+# over the cable, and then takes updates signed with the private one.
+update_key() {
+    if [[ ! -f update-key.pem ]]; then
+        (umask 077; openssl ecparam -name prime256v1 -genkey -noout -out update-key.pem)
+    fi
+    if [[ ! -f update-key.pub ]]; then
+        openssl ec -in update-key.pem -pubout -outform DER 2>/dev/null | openssl base64 -A >update-key.pub
+    fi
+}
+update_key
+
+build_dir=build
+(( ${#idf_args} )) && build_dir=build-debug
+
 case ${1:-build} in
 build) idf.py "${idf_args[@]}" build ;;
 flash) idf.py "${idf_args[@]}" -p "$(port)" flash ;;
 monitor) idf.py "${idf_args[@]}" -p "$(port)" monitor ;;
 flash-monitor) idf.py "${idf_args[@]}" -p "$(port)" flash monitor ;;
+serve)
+    idf.py "${idf_args[@]}" build
+    exec python3 ../tools/update/serve.py "$build_dir/solis.bin" update-key.pem
+    ;;
 *)
-    echo "usage: tools/dev/fw.sh build|flash|monitor|flash-monitor" >&2
+    echo "usage: tools/dev/fw.sh build|flash|monitor|flash-monitor|serve" >&2
     exit 2
     ;;
 esac

@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "solis_update_info.h"
+
 /*
  * Everything the UI needs from the hardware goes through here.
  * firmware/ implements it with the real device, simulator/ with stand-ins.
@@ -144,6 +146,8 @@ void solis_platform_network(solis_network_info_t *out);
 typedef struct {
     uint32_t firmware, firmware_max;
     uint32_t saved, saved_max;
+    uint32_t updates; /* kept free, to install the next version in */
+    uint32_t files;   /* set aside for files; nothing uses it yet */
     uint32_t total;
 } solis_storage_t;
 
@@ -182,3 +186,33 @@ int solis_platform_portal_clients(void);
 /* A network submitted from the page, once: true and filled in, or false. */
 bool solis_platform_portal_take(char *ssid, size_t ssid_size, char *password,
                                 size_t password_size);
+
+/* New versions of Solis, over Wi-Fi: from its releases on GitHub, or from the Mac
+ * it was built on. solis_updates.h decides when. Checking and installing return at
+ * once; poll for how it goes. Simulator: nothing new, unless a test says so. */
+typedef enum {
+    SOLIS_UPDATE_NONE, /* never checked */
+    SOLIS_UPDATE_CHECKING,
+    SOLIS_UPDATE_CURRENT, /* this is the latest */
+    SOLIS_UPDATE_CHECK_FAILED,
+    SOLIS_UPDATE_AVAILABLE,
+    SOLIS_UPDATE_INSTALLING,
+    SOLIS_UPDATE_INSTALL_FAILED, /* still available */
+    SOLIS_UPDATE_INSTALLED,      /* and runs after a restart */
+} solis_update_state_t;
+
+typedef struct {
+    solis_update_state_t state;
+    bool from_mac;
+    int percent;              /* while installing */
+    solis_update_info_t info; /* from AVAILABLE on */
+} solis_update_t;
+
+/* `version` is the release running now: GitHub's is offered if it's newer. The
+ * Mac's is offered if it's any other build. */
+void solis_platform_update_check(const char *version);
+void solis_platform_update_install(void);
+void solis_platform_update(solis_update_t *out);
+/* This version works: stop holding the one before ready to go back to. */
+void solis_platform_update_keep(void);
+void solis_platform_restart(void);

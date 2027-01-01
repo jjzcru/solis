@@ -9,6 +9,7 @@
 #include "solis_power_off.h"
 #include "solis_screen.h"
 #include "solis_settings.h"
+#include "solis_updates.h"
 
 void solis_ui_init(void)
 {
@@ -16,6 +17,7 @@ void solis_ui_init(void)
     solis_battery_start();
     solis_launcher_start();
     solis_screen_start();
+    solis_updates_start();
 }
 
 void solis_ui_button(solis_button_t button, solis_press_t press)
@@ -55,6 +57,7 @@ void solis_ui_button(solis_button_t button, solis_press_t press)
 
 void solis_ui_deinit(void)
 {
+    solis_updates_stop();
     solis_action_stop();
     solis_power_off_close();
     solis_screen_stop();

@@ -7,7 +7,7 @@
 | Part | Chip | Used for | In solis |
 | --- | --- | --- | --- |
 | Microcontroller | ESP32-S3R8: 2 × 240 MHz, 512 KB SRAM, 8 MB octal PSRAM, Wi-Fi, Bluetooth LE | Everything | Yes. Wi-Fi as a station, with SNTP for the clock (`firmware/main/wifi.c`); Bluetooth not yet |
-| Flash | 32 MB | Code, NVS, files | 8 MB app partition, 24 KB NVS |
+| Flash | 32 MB | Code, NVS, files | Two 7.9 MB places for the app, 24 KB NVS, 16 MB set aside for files |
 | Display | CO5300, 466 × 466 AMOLED, QSPI | The screen | Through the BSP; brightness from Settings |
 | Touch | CST9217, I2C | Touch | Through the BSP |
 | Motion | QMI8658 accelerometer + gyroscope, I2C | Tilt, turns, knocks | Yes, see [Motion and Buttons](Motion-and-Buttons.md) |
@@ -38,9 +38,19 @@ See [Architecture](Architecture.md#startup). In short: `app_main` mounts NVS, st
 
 **Debug builds.** The firmware is compiled for speed. To compile it for debugging, copy `.env.example` to `.env` and set `SOLIS_DEBUG=1`; every `tools/dev/fw.sh` command then uses the debug build, in `firmware/build-debug/` with its own `sdkconfig` (delete that folder after changing `sdkconfig.defaults`). For one command: `SOLIS_DEBUG=1 tools/dev/fw.sh build`. Running `idf.py` directly doesn't read `.env`.
 
-**Partitions** (`firmware/partitions.csv`): NVS 24 KB at `0x9000`, PHY data, and an 8 MB app at `0x10000`. About 23 MB of flash is unused, for later: a filesystem, OTA slots, a larger NVS. Changing the table means reflashing everything.
+**Partitions** (`firmware/partitions.csv`):
 
-The app is about 760 KB, so 91% of its partition is free.
+| Name | At | Size | Holds |
+| --- | --- | --- | --- |
+| `nvs` | `0x9000` | 24 KB | Settings and data ([Storage](Storage.md)) |
+| `phy_init` | `0xF000` | 4 KB | Radio calibration |
+| `otadata` | `0x10000` | 8 KB | Which of the two below to start |
+| `ota_0`, `ota_1` | `0x20000`, `0x810000` | 7.9 MB each | Solis: one runs, the other takes the next [update](Updates.md) |
+| `files` | `0x1000000` | 16 MB | Nothing yet |
+
+Everything the chip starts from is in the first 16 MB. A change of this table needs a flash over the cable; leaving `nvs` where it is keeps the settings.
+
+The app is about 1.8 MB, so 77% of its place is free.
 
 ## Flashing
 
