@@ -42,6 +42,34 @@ Rules that the tests enforce or that bugs taught:
 - **`destroy` can run while paused**, so code that stops a timer in both `pause` and `destroy` must tolerate it being stopped already (see `face.c`'s `stop_timer`).
 - **Apps don't call each other.** They share data through the [store](Storage.md); later, events.
 
+## Adding a page to Settings
+
+Settings is put together from pages, and pages from blocks. A page is one `settings_page_t` (`ui/apps/settings/settings_page.h`): its name, icon and colour, its parent, a function that builds it, and, if needed, the value its row shows. The header, the back button, scrolling and redrawing come with it, and a menu is a list of pages.
+
+```c
+/* page_sound.c */
+static void build(lv_obj_t *column)
+{
+    lv_obj_t *c = ui_card(column);
+    ui_switch_row(c, SOLIS_ICON_BELL, 0xFF9F0A, "Alerts", alerts_on(), on_alerts);
+    ui_note(column, "What this does, in a sentence.");
+}
+
+const settings_page_t settings_alerts_page = {
+    .name = "Alerts",
+    .icon = SOLIS_ICON_BELL,
+    .color = 0xFF9F0A,
+    .parent = &settings_home_page,
+    .build = build,
+};
+```
+
+1. Define it in a `page_*.c` (a new file goes in `ui/CMakeLists.txt`), from the blocks in `settings_ui.h`: captions, cards, notes, rows, switches, sliders, bars, options to choose from, actions.
+2. Declare it at the end of `settings_page.h`.
+3. Add it to its parent's list: `page_home.c` for the menu, `page_general.c` for General.
+
+If what it shows can change by itself, `describe` writes that as text, and the page is built again when the text changes. `update` is for what moves without a redraw, such as the Wi-Fi signal.
+
 ## Adding an app
 
 1. Create `ui/apps/<id>/<id>.c`:
@@ -77,4 +105,4 @@ The icon needs nothing else: using its name is enough for it to be built in (see
 | **Face** (`ui/apps/face/`) | Eyes that follow the motion sensor; mood from Counter's count | Springs, model/drawing split, reading another app's data, pausing timers. See [Springs and the Face App](Springs-and-Face.md) |
 | **Counter** (`ui/apps/counter/`) | A tap counter with reset | Saving and loading in the [store](Storage.md), the `button` hook, [logging](Logging.md) |
 | **About** (`ui/apps/about/`) | Platform, LVGL version, app count, uptime | The smallest app with a `destroy` that matters (its timer) |
-| **Settings** (`ui/apps/settings/`) | After ESP-Brookesia's Settings app: My device (version, network name and addresses, memory, battery); Wi-Fi (on/off, nearby networks, joining with a password on an on-screen keyboard or from a phone's browser through the setup hotspot, the saved network, forget); Sound (volume, mute, test chime); Display & brightness (and **Raise to wake** and **Tap to wake**); Battery, after the iPhone's (the charge now, the time left, the last charge and how long ago it was, the level and usage per hour across the last 8 hours, tapping or sliding across the bars for their time and value, **Battery percentage** in the status bar, **Low Power Mode**, and **Auto-lock**, the screen timeout); General, with [Date & Time](Date-and-Time.md) (24-hour time, and the clock and time zone set automatically or by hand). A page whose hardware is missing shows as unavailable | Pages inside one app with the `back` hook, cards and rows, a slider that applies while dragging and saves on release. Its values live in `solis_settings.h` (see [Storage](Storage.md#system-settings)) |
+| **Settings** (`ui/apps/settings/`) | After ESP-Brookesia's Settings app, grouped as on an iPhone. **Airplane Mode** (turns Wi-Fi off, and back on after it), **Wi-Fi** (nearby networks, joining with a password on an on-screen keyboard or from a phone's browser through the setup hotspot, the signal of the network in use, the saved networks; see [Wi-Fi](Wi-Fi-and-Sound.md)), **Bluetooth** (unavailable: the firmware doesn't use it yet) and **Battery** (see [Battery and Power](Battery-and-Power.md)). **General**: About (version, network name and addresses, memory, battery), Storage (the flash: firmware, saved values, and what's unused), [Date & Time](Date-and-Time.md), and Language & Region (English only for now; "31 Dec" or "Dec 31"). **Appearance** (dark or light, for Settings and the launcher), **Action Button** (what holding BOOT does), **Display & Brightness** (and **Raise to wake** and **Tap to wake**). **Sound** (volume, mute, test chime). A page whose hardware is missing shows as unavailable | Pages inside one app with the `back` hook, cards and rows, a slider that applies while dragging and saves on release. Its values live in `solis_settings.h` (see [Storage](Storage.md#system-settings)) |

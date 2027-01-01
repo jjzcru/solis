@@ -46,6 +46,12 @@ int sim_time_zone_lookups(void);
 /* Wi-Fi: false is every router being off. A connection is lost and its rejoin
  * fails, and so do new joins, until it's true again. */
 void sim_wifi_routers(bool on);
+/* One of them going out of range and back, and its signal in dBm. */
+void sim_wifi_network(const char *ssid, bool in_range);
+void sim_wifi_signal(const char *ssid, int rssi);
+/* Its password changing, so that it refuses the saved one; and its name. */
+void sim_wifi_refuse(const char *ssid, bool refuse);
+void sim_wifi_rename(const char *ssid, const char *name);
 
 /* The setup page without a socket: runs one request through the same routes
  * the simulator's server at http://localhost:8080 uses, and returns the reply's

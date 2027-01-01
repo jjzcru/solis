@@ -54,6 +54,10 @@ NVS, ESP-IDF's key-value store, in the `nvs` partition (24 KB, room for several 
 | Time zone set automatically | `settings`/`tz_auto` (integer, 0 or 1) | 0 |
 | Clock set automatically | `settings`/`time_auto` (integer, 0 or 1) | 1 |
 | 24-hour time | `settings`/`h24` (integer, 0 or 1) | 1 |
+| Month before the day in dates | `settings`/`month_first` (integer, 0 or 1) | 0 |
+| Airplane Mode, and whether Wi-Fi comes back after it | `settings`/`airplane`, `settings`/`air_wifi` (integers, 0 or 1) | 0 |
+| Light appearance | `settings`/`light` (integer, 0 or 1) | 0 |
+| What holding BOOT does: `none`, `mute`, `low_power`, `airplane`, or `app:` and an app's id | `settings`/`action` (string) | `none` |
 | Screen timeout, seconds (0 never) | `settings`/`timeout` (integer) | 30 |
 | Raise to wake | `settings`/`raise` (integer, 0 or 1) | 1 |
 | Tap to wake | `settings`/`tap` (integer, 0 or 1) | 1 |
@@ -62,11 +66,11 @@ NVS, ESP-IDF's key-value store, in the `nvs` partition (24 KB, room for several 
 | Volume, 0–100 % | `settings`/`volume` (integer) | 60 |
 | Muted | `settings`/`mute` (integer, 0 or 1) | 0 |
 | Wi-Fi on | `settings`/`wifi_on` (integer, 0 or 1) | 0 |
-| The saved network | `settings`/`wifi_ssid`, `settings`/`wifi_pass` (strings) | none |
+| The saved networks, up to 10 | `settings`/`wifi_nets` (a blob; `wifi_ssid` and `wifi_pass` from older versions are moved into it) | none |
 
 `solis_settings_apply()` loads and applies them at startup, from `solis_ui_init()`, before anything is drawn. `solis_settings_set_brightness(percent, save)` applies at once and saves only when asked: the Display page's slider applies while dragging and saves on release. `solis_settings_set_time_zone(index)` picks from `solis_time_zones[]` (ESP-Brookesia's list plus London, US Central and Panama) and saves; `solis_settings_set_city(name)` takes any city in `solis_cities.h`. Volume works like brightness; muting keeps the volume to come back to.
 
-Wi-Fi keeps one saved network, whether it was typed on the watch or sent from a phone through the setup hotspot (Settings → Wi-Fi → Set up from phone). Like ESP-Brookesia, a network is saved only after joining it succeeds, so a mistyped password never replaces a working one. At startup, if Wi-Fi was on, it turns on and rejoins the saved network. The password is stored as plain text in NVS, as ESP-IDF itself does unless NVS encryption is turned on.
+Wi-Fi keeps the networks it has joined, whether typed on the watch or sent from a phone through the setup hotspot (Settings → Wi-Fi → Set up from phone), and moves between them by itself: see [Wi-Fi](Wi-Fi-and-Sound.md#moving-between-networks). Like ESP-Brookesia, a network is saved only after joining it succeeds, so a mistyped password never replaces a working one. The passwords are stored as plain text in NVS, as ESP-IDF itself does unless NVS encryption is turned on.
 
 ## Battery history
 

@@ -3,9 +3,13 @@
 /* Shared between the launcher's files; not for apps. */
 
 #include "solis_launcher.h"
+#include "solis_settings.h"
 
-#define LAUNCHER_BG_COLOR 0x1A1A1A  /* Brookesia dark: display background */
-#define LAUNCHER_BAR_COLOR 0x38393A /* Brookesia dark: status bar */
+/* Brookesia's dark style, and a light one. */
+#define LAUNCHER_BG_COLOR (solis_settings_light() ? 0xF2F2F7 : 0x1A1A1A)
+#define LAUNCHER_BAR_COLOR (solis_settings_light() ? 0xDCDCE0 : 0x38393A)
+#define LAUNCHER_TEXT_COLOR (solis_settings_light() ? 0x000000 : 0xFFFFFF)
+#define LAUNCHER_SUBTLE_COLOR (solis_settings_light() ? 0x6C6C70 : 0xC6C6C6)
 
 /* A running app. */
 typedef struct {
@@ -19,8 +23,7 @@ typedef struct {
 size_t launcher_task_count(void);
 const launcher_task_t *launcher_task(size_t index);
 
-/* A screen with the launcher's background. */
-lv_obj_t *launcher_screen_create(uint32_t bg_color);
+lv_obj_t *launcher_screen_create(uint32_t bg_color, uint32_t text_color);
 
 /* launcher_home.c: built once, kept for the launcher's lifetime. */
 lv_obj_t *launcher_home_create(void);

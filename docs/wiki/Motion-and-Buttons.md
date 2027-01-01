@@ -37,6 +37,8 @@ A click and a double click never both happen. The open app's `button` hook gets 
 
 ### On the board
 
+**The Action Button.** Holding BOOT does what's chosen in Settings → Action Button: nothing (the default), Mute, Low Power Mode, Airplane Mode, or opening any app. A banner says what was switched. An app that uses the long press itself comes first (Counter resets with it). `ui/screen/solis_action.c` has the list; new apps appear in it by themselves.
+
 BOOT is GPIO0 (also the strapping pin for download mode, which only matters while the board powers on). `firmware/main/main.c` registers it with Espressif's `button` component, which debounces and classifies presses.
 
 The component calls back from the `esp_timer` task, whose stack is 3.5 KB. Handling a press there once overflowed it: a click in Face fell through to the launcher, going home rendered a snapshot, and the board rebooted with `A stack overflow in task esp_timer has been detected`. So the callback only queues the press with `lv_async_call`, under the display lock, and LVGL delivers it from its own task. Each press is logged (`BOOT: click`). See [Architecture](Architecture.md#threading).
@@ -60,7 +62,7 @@ Like locking a phone (`ui/screen/solis_screen.c`, `solis_screen.h`):
 | | How |
 | --- | --- |
 | Off | A PWR click, or no touch or button press for the timeout in Settings → Battery → **Auto-lock** (15 s, 30 s, 1 min, 5 min, Never; 30 s by default), or for 15 s in **Low Power Mode** |
-| On | A PWR click, a BOOT press, a tap (Settings → Display → **Tap to wake**, on by default), or **raising the watch** to look at it (**Raise to wake**, on by default; paused in Low Power Mode). The waking press or tap only wakes: it doesn't reach the app underneath. With Tap to wake off, a touch on the dark screen does nothing at all |
+| On | A PWR click, a BOOT press, a tap (Settings → Display & Brightness → **Tap to wake**, on by default), or **raising the watch** to look at it (**Raise to wake**, on by default; paused in Low Power Mode). The waking press or tap only wakes: it doesn't reach the app underneath. With Tap to wake off, a touch on the dark screen does nothing at all |
 
 It fades out over 0.5 s and in over 0.3 s, by the panel's own brightness: blending the whole screen towards black would be slow to draw. The fade eases in and out, and is corrected for the eye (a gamma of 2.2): half the light looks about three quarters as bright, so a straight line would seem to do nothing and then drop at the end. The times are in `solis_screen.h`. From the start of the fade it counts as off, so a touch brings it back. Then the light goes off.
 

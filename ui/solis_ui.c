@@ -1,6 +1,7 @@
 #include "solis_ui.h"
 
 #include "lvgl.h"
+#include "solis_action.h"
 #include "solis_battery.h"
 #include "solis_battery_alert.h"
 #include "solis_battery_charging.h"
@@ -54,6 +55,7 @@ void solis_ui_button(solis_button_t button, solis_press_t press)
 
 void solis_ui_deinit(void)
 {
+    solis_action_stop();
     solis_power_off_close();
     solis_screen_stop();
     solis_launcher_stop();

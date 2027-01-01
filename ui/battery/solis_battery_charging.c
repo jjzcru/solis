@@ -10,6 +10,7 @@
 #define GOOD_COLOR 0x30D158
 
 static lv_obj_t *overlay;
+static lv_obj_t *ring;
 static lv_timer_t *timer;
 
 static void stop_timer(void)
@@ -20,12 +21,23 @@ static void stop_timer(void)
     }
 }
 
+static void fill_ring(void *arc, int32_t level);
+
 void solis_battery_charging_close(void)
 {
     stop_timer();
-    if (overlay) {
-        lv_obj_delete(overlay); /* and the ring's animation with it */
-        overlay = NULL;
+    if (!overlay) {
+        return;
+    }
+    lv_obj_t *leaving = overlay;
+    overlay = NULL;
+    lv_anim_delete(ring, fill_ring);
+    lv_obj_remove_flag(leaving, LV_OBJ_FLAG_CLICKABLE);
+    if (solis_screen_is_on()) {
+        lv_obj_fade_out(leaving, SOLIS_BATTERY_CHARGING_FADE_MS, 0);
+        lv_obj_delete_delayed(leaving, SOLIS_BATTERY_CHARGING_FADE_MS);
+    } else { /* the light has faded already */
+        lv_obj_delete_async(leaving); /* we may be in one of its events */
     }
 }
 
@@ -38,14 +50,13 @@ static void on_timer(lv_timer_t *t)
 static void on_tap(lv_event_t *e)
 {
     (void)e;
-    stop_timer();
-    lv_obj_delete_async(overlay); /* async: we're in one of its events */
-    overlay = NULL;
+    solis_battery_charging_close();
 }
 
-static void fill_ring(void *ring, int32_t percent)
+/* In tenths of a percent: whole ones move in steps. */
+static void fill_ring(void *arc, int32_t level)
 {
-    lv_arc_set_value(ring, percent);
+    lv_arc_set_value(arc, level);
 }
 
 static lv_obj_t *add_text(const char *string, const lv_font_t *font,
@@ -72,14 +83,14 @@ void solis_battery_charging_show(int percent)
     lv_obj_remove_flag(overlay, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(overlay, on_tap, LV_EVENT_CLICKED, NULL);
 
-    lv_obj_t *ring = lv_arc_create(overlay);
+    ring = lv_arc_create(overlay);
     lv_obj_set_size(ring, RING_SIZE, RING_SIZE);
     lv_obj_center(ring);
     lv_obj_remove_flag(ring, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_style(ring, NULL, LV_PART_KNOB);
     lv_arc_set_rotation(ring, 270); /* from the top */
     lv_arc_set_bg_angles(ring, 0, 360);
-    lv_arc_set_range(ring, 0, 100);
+    lv_arc_set_range(ring, 0, 1000);
     lv_obj_set_style_arc_width(ring, RING_WIDTH, LV_PART_MAIN);
     lv_obj_set_style_arc_color(ring, lv_color_hex(0x2C2C2E), LV_PART_MAIN);
     lv_obj_set_style_arc_width(ring, RING_WIDTH, LV_PART_INDICATOR);
@@ -95,10 +106,14 @@ void solis_battery_charging_show(int percent)
     lv_anim_init(&a);
     lv_anim_set_var(&a, ring);
     lv_anim_set_exec_cb(&a, fill_ring);
-    lv_anim_set_values(&a, 0, percent);
+    lv_anim_set_values(&a, 0, percent * 10);
     lv_anim_set_duration(&a, FILL_MS);
-    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
     lv_anim_start(&a);
+
+    if (solis_screen_is_on()) { /* else the light itself fades in */
+        lv_obj_fade_in(overlay, SOLIS_BATTERY_CHARGING_FADE_MS, 0);
+    }
 
     timer = lv_timer_create(on_timer, SOLIS_BATTERY_CHARGING_MS, NULL);
     /* Faded to black before it closes, so what's under it is never seen. */

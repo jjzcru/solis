@@ -356,10 +356,11 @@ int sim_volume(void)
  * refuse every password. A scan takes 1.2 s and a join 1 s, measured on LVGL's
  * clock, so tests drive them by running timers. */
 
-static const struct {
+static struct {
     const char *ssid;
     int rssi;
     const char *password; /* "" open, NULL never accepts */
+    bool gone, refuses;
 } sim_networks[] = {
     {"Solis Home", -48, "solis1234"},
     {"Cafe Libre", -63, ""},
@@ -380,13 +381,67 @@ static struct {
 
 static bool routers_on = true;
 
-void sim_wifi_routers(bool on)
+static bool in_range(const char *ssid)
 {
-    routers_on = on;
-    if (!on && wifi.state == SOLIS_WIFI_CONNECTED) {
+    for (int i = 0; i < SIM_NETWORK_COUNT; i++) {
+        if (strcmp(sim_networks[i].ssid, ssid) == 0) {
+            return routers_on && !sim_networks[i].gone;
+        }
+    }
+    return false;
+}
+
+static void check_range(void)
+{
+    if (wifi.state == SOLIS_WIFI_CONNECTED && !in_range(wifi.ssid)) {
         /* As on the board: it tries to rejoin, then gives up. */
         wifi.state = SOLIS_WIFI_CONNECTING;
         wifi.join_started = lv_tick_get();
+    }
+}
+
+void sim_wifi_routers(bool on)
+{
+    routers_on = on;
+    check_range();
+}
+
+void sim_wifi_network(const char *ssid, bool there)
+{
+    for (int i = 0; i < SIM_NETWORK_COUNT; i++) {
+        if (strcmp(sim_networks[i].ssid, ssid) == 0) {
+            sim_networks[i].gone = !there;
+        }
+    }
+    check_range();
+}
+
+void sim_wifi_refuse(const char *ssid, bool refuse)
+{
+    for (int i = 0; i < SIM_NETWORK_COUNT; i++) {
+        if (strcmp(sim_networks[i].ssid, ssid) == 0) {
+            sim_networks[i].refuses = refuse;
+        }
+    }
+}
+
+/* `name` is kept, not copied. */
+void sim_wifi_rename(const char *ssid, const char *name)
+{
+    for (int i = 0; i < SIM_NETWORK_COUNT; i++) {
+        if (strcmp(sim_networks[i].ssid, ssid) == 0) {
+            sim_networks[i].ssid = name;
+            return;
+        }
+    }
+}
+
+void sim_wifi_signal(const char *ssid, int rssi)
+{
+    for (int i = 0; i < SIM_NETWORK_COUNT; i++) {
+        if (strcmp(sim_networks[i].ssid, ssid) == 0) {
+            sim_networks[i].rssi = rssi;
+        }
     }
 }
 
@@ -414,8 +469,9 @@ static void wifi_update(void)
     }
     if (wifi.state == SOLIS_WIFI_CONNECTING &&
         lv_tick_elaps(wifi.join_started) >= JOIN_MS) {
-        wifi.state = wifi.join_ok && routers_on ? SOLIS_WIFI_CONNECTED
-                                                : SOLIS_WIFI_FAILED;
+        wifi.state = wifi.join_ok && in_range(wifi.ssid)
+                         ? SOLIS_WIFI_CONNECTED
+                         : SOLIS_WIFI_FAILED;
     }
 }
 
@@ -454,11 +510,23 @@ int solis_platform_wifi_networks(solis_wifi_network_t *out, int max)
         return 0;
     }
     int n = 0;
-    for (int i = 0; i < SIM_NETWORK_COUNT && n < max; i++, n++) {
+    for (int i = 0; i < SIM_NETWORK_COUNT && n < max; i++) {
+        if (!in_range(sim_networks[i].ssid)) {
+            continue;
+        }
         snprintf(out[n].ssid, sizeof out[n].ssid, "%s", sim_networks[i].ssid);
         out[n].rssi = sim_networks[i].rssi;
         out[n].secure =
             !sim_networks[i].password || sim_networks[i].password[0];
+        n++;
+    }
+    /* Strongest first. */
+    for (int i = 1; i < n; i++) {
+        for (int k = i; k > 0 && out[k].rssi > out[k - 1].rssi; k--) {
+            solis_wifi_network_t other = out[k];
+            out[k] = out[k - 1];
+            out[k - 1] = other;
+        }
     }
     return n;
 }
@@ -472,11 +540,12 @@ void solis_platform_wifi_connect(const char *ssid, const char *password)
     wifi.join_ok = false;
     for (int i = 0; i < SIM_NETWORK_COUNT; i++) {
         if (strcmp(sim_networks[i].ssid, ssid) == 0 &&
-            sim_networks[i].password) {
+            sim_networks[i].password && !sim_networks[i].refuses) {
             wifi.join_ok =
                 strcmp(sim_networks[i].password, password ? password : "") == 0;
         }
     }
+    wifi.scanning = false;
     wifi.state = SOLIS_WIFI_CONNECTING;
     wifi.join_started = lv_tick_get();
 }
@@ -508,7 +577,15 @@ void solis_platform_network(solis_network_info_t *out)
         snprintf(out->ipv4, sizeof out->ipv4, "192.168.100.142");
         snprintf(out->ipv6, sizeof out->ipv6,
                  "2001:db8:85a3:8d3:1319:8a2e:3a70:7348");
+        out->rssi = network_rssi(wifi.ssid);
     }
+}
+
+bool solis_platform_storage(solis_storage_t *out)
+{
+    *out = (solis_storage_t){.firmware = 1792, .firmware_max = 8192,
+                             .saved = 4, .saved_max = 24, .total = 32768};
+    return true;
 }
 
 /* ---- battery: the C key plugs the charger in and out ----

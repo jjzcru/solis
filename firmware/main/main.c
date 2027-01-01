@@ -4,6 +4,11 @@
 #include <time.h>
 
 #include "bsp/esp-bsp.h"
+#include "esp_flash.h"
+#include "esp_image_format.h"
+#include "esp_ota_ops.h"
+#include "esp_partition.h"
+#include "nvs.h"
 #include "esp_err.h"
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
@@ -171,6 +176,36 @@ void solis_platform_status(solis_status_t *out)
     out->charging = power.charging;
     out->plugged = power.usb_powered;
     out->wifi_level = wifi_signal_bars();
+}
+
+bool solis_platform_storage(solis_storage_t *out)
+{
+    *out = (solis_storage_t){0};
+    const esp_partition_t *app = esp_ota_get_running_partition();
+    uint32_t flash;
+    if (!app || esp_flash_get_size(NULL, &flash) != ESP_OK) {
+        return false;
+    }
+    /* Its length doesn't change while it runs, and reading it goes through the
+     * whole image's headers. */
+    static uint32_t image;
+    if (!image) {
+        const esp_partition_pos_t at = {.offset = app->address,
+                                        .size = app->size};
+        esp_image_metadata_t info;
+        if (esp_image_get_metadata(&at, &info) == ESP_OK) {
+            image = info.image_len;
+        }
+    }
+    out->firmware = image / 1024;
+    out->firmware_max = app->size / 1024;
+    out->total = flash / 1024;
+    nvs_stats_t nvs;
+    if (nvs_get_stats(NULL, &nvs) == ESP_OK) { /* entries of 32 bytes */
+        out->saved = (nvs.used_entries * 32 + 1023) / 1024;
+        out->saved_max = nvs.total_entries * 32 / 1024;
+    }
+    return true;
 }
 
 bool solis_platform_memory(uint32_t *free_kb, uint32_t *total_kb)

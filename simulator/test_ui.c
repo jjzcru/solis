@@ -281,9 +281,19 @@ static int enter_password(const char *password)
     return 1;
 }
 
+/* The last network used; false if none is saved. */
 static int saved_network(char *ssid, size_t size)
 {
-    return solis_store_get_str(SOLIS_SETTINGS_NS, "wifi_ssid", ssid, size);
+    snprintf(ssid, size, "%s", solis_settings_wifi_saved(0));
+    return ssid[0] != '\0';
+}
+
+static int connected_to(const char *name)
+{
+    char ssid[SOLIS_WIFI_SSID_MAX + 1];
+    return solis_platform_wifi_state(ssid, sizeof ssid) ==
+               SOLIS_WIFI_CONNECTED &&
+           strcmp(ssid, name) == 0;
 }
 
 /* Lets a screen transition finish. */
@@ -620,7 +630,7 @@ int main(void)
     CHECK(solis_settings_raise_to_wake());
     solis_launcher_open(&settings_app);
     settle();
-    CHECK(tap_text("Display & brightness"));
+    CHECK(tap_text("Display & Brightness"));
     settle();
     CHECK(has_label(lv_screen_active(), "Raise to wake"));
     solis_launcher_close_all();
@@ -669,7 +679,7 @@ int main(void)
     CHECK(solis_settings_tap_to_wake());
     solis_launcher_open(&settings_app);
     settle();
-    CHECK(tap_text("Display & brightness"));
+    CHECK(tap_text("Display & Brightness"));
     settle();
     CHECK(has_label(lv_screen_active(), "Tap to wake"));
     solis_launcher_close_all();
@@ -731,10 +741,10 @@ int main(void)
     CHECK(tap_text("Settings"));
     settle();
     CHECK(solis_launcher_current() == &settings_app);
-    CHECK(has_label(lv_screen_active(), "Display & brightness"));
+    CHECK(has_label(lv_screen_active(), "Display & Brightness"));
     CHECK(has_label(lv_screen_active(), "70%")); /* the default brightness */
     /* ...a section opens as a page, and back returns to the list, inside the app. */
-    CHECK(tap_text("Display & brightness"));
+    CHECK(tap_text("Display & Brightness"));
     settle();
     CHECK(has_label(lv_screen_active(), "Screen brightness"));
     swipe_back();
@@ -743,8 +753,10 @@ int main(void)
     CHECK(has_label(lv_screen_active(), "General"));
     CHECK(!has_label(lv_screen_active(), "Screen brightness"));
     /* Pages scroll wherever the drag starts, including on rows that are only
-     * text (My device's), not just on rows you can tap. */
-    CHECK(tap_text("My device"));
+     * text (About's), not just on rows you can tap. */
+    CHECK(tap_text("General"));
+    settle();
+    CHECK(tap_text("About"));
     settle();
     lv_obj_t *device_list =
         lv_obj_get_parent(find_label(lv_screen_active(), "System"));
@@ -762,8 +774,6 @@ int main(void)
     settle();
 
     /* Choosing a time zone applies it, saves it, and the list shows it. */
-    CHECK(tap_text("General"));
-    settle();
     CHECK(tap_text("Date & Time"));
     settle();
     CHECK(has_label(lv_screen_active(), "UTC"));
@@ -817,7 +827,7 @@ int main(void)
           !has_label(lv_screen_active(), "24-Hour Time"));
     swipe_back();
     settle();
-    CHECK(has_label(lv_screen_active(), "My device"));
+    CHECK(has_label(lv_screen_active(), "Bluetooth"));
     swipe_back();
     settle();
     CHECK(solis_launcher_current() == NULL);
@@ -825,8 +835,7 @@ int main(void)
     settle();
 
     /* Wi-Fi: off until turned on, and nothing saved. */
-    char ssid[SOLIS_WIFI_SSID_MAX + 1] = "",
-                                    password[SOLIS_WIFI_PASSWORD_MAX + 1] = "";
+    char ssid[SOLIS_WIFI_SSID_MAX + 1] = "";
     solis_status_t status;
     solis_platform_status(&status);
     CHECK(status.wifi_level == -1); /* off: no Wi-Fi icon in the status bar */
@@ -870,9 +879,6 @@ int main(void)
               SOLIS_WIFI_CONNECTED &&
           strcmp(ssid, "Solis Home") == 0);
     CHECK(saved_network(ssid, sizeof ssid) && strcmp(ssid, "Solis Home") == 0);
-    CHECK(solis_store_get_str(SOLIS_SETTINGS_NS, "wifi_pass", password,
-                              sizeof password) &&
-          strcmp(password, "solis1234") == 0);
     CHECK(has_label(lv_screen_active(), "Connected"));
     CHECK(has_label(lv_screen_active(), "Forget this network"));
     solis_platform_status(&status);
@@ -895,7 +901,7 @@ int main(void)
     run_ms(1500);
     CHECK(!find_class(lv_screen_active(), &lv_keyboard_class));
     CHECK(saved_network(ssid, sizeof ssid) && strcmp(ssid, "Cafe Libre") == 0);
-    /* Joining another network replaces the saved one only once it works. */
+    /* Joining another network puts it first only once it works. */
     CHECK(tap_text("Solis Home"));
     settle();
     CHECK(enter_password("solis1234"));
@@ -904,10 +910,12 @@ int main(void)
     solis_launcher_close_all();
     settle();
 
-    /* My device shows the network, and follows it while the page is open. */
+    /* About shows the network, and follows it while the page is open. */
     solis_launcher_open(&settings_app);
     settle();
-    CHECK(tap_text("My device"));
+    CHECK(tap_text("General"));
+    settle();
+    CHECK(tap_text("About"));
     settle();
     CHECK(has_label(lv_screen_active(), "Solis Home"));
     CHECK(has_label(lv_screen_active(), "192.168.100.142"));
@@ -965,6 +973,102 @@ int main(void)
     CHECK(solis_platform_wifi_state(NULL, 0) == SOLIS_WIFI_CONNECTED);
     settle();
 
+    /* Several saved networks. The one in use goes out of range: the watch joins
+     * the other by itself, in a few seconds, and remembers both. */
+    CHECK(solis_settings_wifi_saved_count() == 2);
+    CHECK(connected_to("Solis Home"));
+    sim_wifi_network("Solis Home", false);
+    run_ms(6000);
+    CHECK(connected_to("Cafe Libre"));
+    CHECK(strcmp(solis_settings_wifi_saved(0), "Cafe Libre") == 0);
+    CHECK(strcmp(solis_settings_wifi_saved(1), "Solis Home") == 0);
+    /* The first coming back changes nothing while this one works. */
+    sim_wifi_network("Solis Home", true);
+    run_ms(SOLIS_WIFI_RETRY_MAX_MS);
+    CHECK(connected_to("Cafe Libre"));
+    sim_wifi_network("Cafe Libre", false);
+    run_ms(6000);
+    CHECK(connected_to("Solis Home")); /* with its password */
+    /* None in range, then one, while the screen is off: turning it on looks at
+     * once, however long the wait had become. */
+    sim_wifi_network("Solis Home", false);
+    run_ms(10 * 60 * 1000);
+    CHECK(solis_settings_wifi_looking());
+    solis_screen_set_on(false);
+    run_ms(SOLIS_WIFI_RETRY_MAX_MS + 3000); /* just searched */
+    while (solis_platform_wifi_scanning()) {
+        run_ms(50);
+    }
+    run_ms(500);
+    sim_wifi_network("Cafe Libre", true);
+    solis_screen_set_on(true);
+    run_ms(4000);
+    CHECK(connected_to("Cafe Libre"));
+    /* The strongest first, and the next if that one refuses: its password
+     * changed. It stays saved. */
+    sim_wifi_network("Solis Home", true);
+    sim_wifi_refuse("Solis Home", true);
+    sim_wifi_network("Cafe Libre", false);
+    run_ms(2000);
+    sim_wifi_network("Cafe Libre", true);
+    run_ms(SOLIS_WIFI_RETRY_MIN_MS + 8000);
+    CHECK(connected_to("Cafe Libre"));
+    CHECK(solis_settings_wifi_is_saved("Solis Home"));
+    sim_wifi_refuse("Solis Home", false);
+    solis_settings_wifi_join("Solis Home", NULL);
+    run_ms(2000);
+    CHECK(connected_to("Solis Home"));
+    /* Forgetting the one in use moves to another. */
+    solis_settings_wifi_forget("Solis Home");
+    run_ms(4000);
+    CHECK(connected_to("Cafe Libre"));
+    CHECK(solis_settings_wifi_saved_count() == 1);
+    solis_settings_wifi_join("Solis Home", "solis1234");
+    run_ms(2000);
+    CHECK(connected_to("Solis Home"));
+    /* Disconnect stays off all of them. */
+    solis_settings_wifi_disconnect();
+    run_ms(SOLIS_WIFI_RETRY_MAX_MS + 5000);
+    CHECK(solis_platform_wifi_state(NULL, 0) == SOLIS_WIFI_IDLE);
+    solis_settings_wifi_join("Solis Home", NULL);
+    run_ms(2000);
+
+    /* The Wi-Fi page: the signal follows the network without a redraw. */
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("Wi-Fi"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Strong, -48 dBm"));
+    lv_obj_t *strength = find_class(lv_screen_active(), &lv_bar_class);
+    CHECK(strength && lv_bar_get_value(strength) == 100);
+    sim_wifi_signal("Solis Home", -82);
+    run_ms(8000);
+    CHECK(has_label(lv_screen_active(), "Very weak, -82 dBm"));
+    sim_wifi_signal("Solis Home", -48);
+    run_ms(8000);
+    CHECK(has_label(lv_screen_active(), "Strong, -48 dBm"));
+    /* The saved networks: each can be joined or forgotten. */
+    CHECK(tap_text("Saved networks"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Connected") &&
+          has_label(lv_screen_active(), "In range"));
+    CHECK(tap_text("Cafe Libre"));
+    settle();
+    CHECK(tap_text("Join"));
+    run_ms(2000);
+    CHECK(connected_to("Cafe Libre"));
+    CHECK(has_label(lv_screen_active(), "Good, -63 dBm"));
+    CHECK(tap_text("Saved networks"));
+    settle();
+    CHECK(tap_text("Cafe Libre"));
+    settle();
+    CHECK(tap_text("Forget this network"));
+    run_ms(4000);
+    CHECK(!solis_settings_wifi_is_saved("Cafe Libre"));
+    CHECK(connected_to("Solis Home"));
+    solis_launcher_close_all();
+    settle();
+
     /* Phone setup: form decoding, as the page sends it. */
     char field[SOLIS_WIFI_PASSWORD_MAX + 1];
     CHECK(solis_portal_form_value("a=1&ssid=My+Home%21&password=", "ssid",
@@ -1014,7 +1118,7 @@ int main(void)
     CHECK(sim_portal_request("POST", "/join", "password=solis1234", NULL, 0) ==
           400);
     /* A wrong password: the join fails, nothing is saved, and the hotspot stays for another try. */
-    solis_settings_wifi_forget();
+    solis_settings_wifi_forget("Solis Home");
     CHECK(sim_portal_request("POST", "/join",
                              "ssid=Solis+Home&password=wrongpassword", NULL,
                              0) == 200);
@@ -1023,7 +1127,7 @@ int main(void)
               200 &&
           strcmp(reply, "{\"state\":\"failed\",\"ssid\":\"Solis Home\"}") == 0);
     CHECK(has_label(lv_screen_active(), "Couldn't join Solis Home"));
-    CHECK(!saved_network(ssid, sizeof ssid));
+    CHECK(!solis_settings_wifi_is_saved("Solis Home"));
     CHECK(solis_settings_portal());
     /* The right one (form-encoded, as browsers send it) joins and is saved... */
     CHECK(sim_portal_request("POST", "/join",
@@ -1035,9 +1139,6 @@ int main(void)
           strcmp(reply, "{\"state\":\"connected\",\"ssid\":\"Solis Home\"}") ==
               0);
     CHECK(saved_network(ssid, sizeof ssid) && strcmp(ssid, "Solis Home") == 0);
-    CHECK(solis_store_get_str(SOLIS_SETTINGS_NS, "wifi_pass", password,
-                              sizeof password) &&
-          strcmp(password, "solis1234") == 0);
     CHECK(has_label(lv_screen_active(), "Joined Solis Home"));
     /* ...and the hotspot stays a few seconds, for the page to show it, then closes. */
     CHECK(solis_settings_portal());
@@ -1130,19 +1231,23 @@ int main(void)
     solis_launcher_close_all();
     settle();
 
-    /* Battery. Unplugging shows everywhere at once: My device went on saying
+    /* Battery. Unplugging shows everywhere at once: About went on saying
      * "charging" until it was opened again. */
     sim_battery(35, true, true);
     run_ms(SOLIS_BATTERY_CHARGING_MS + 1500); /* the charging screen */
     solis_launcher_open(&settings_app);
     settle();
-    CHECK(tap_text("My device"));
+    CHECK(tap_text("General"));
+    settle();
+    CHECK(tap_text("About"));
     settle();
     CHECK(has_label(lv_screen_active(), "35%, charging"));
     sim_battery(35, false, false);
     run_ms(1000);
     CHECK(has_label(lv_screen_active(), "35%"));
     CHECK(!has_label(lv_screen_active(), "35%, charging"));
+    swipe_back();
+    settle();
     swipe_back();
     settle();
     CHECK(tap_text("Battery"));
@@ -1281,6 +1386,10 @@ int main(void)
     CHECK(solis_store_set_i32(SOLIS_SETTINGS_NS, "brightness",
                               55));    /* saved while "off" */
     solis_platform_wifi_enable(false); /* as after a reboot */
+    /* As an older version saved it: one network, in two strings. */
+    CHECK(solis_store_erase(SOLIS_SETTINGS_NS, "wifi_nets"));
+    CHECK(solis_store_set_str(SOLIS_SETTINGS_NS, "wifi_ssid", "Solis Home"));
+    CHECK(solis_store_set_str(SOLIS_SETTINGS_NS, "wifi_pass", "solis1234"));
     solis_platform_set_volume(100);
     CHECK(solis_store_set_i32(SOLIS_SETTINGS_NS, "volume", 25));
     /* An hour later, and the clock isn't set until the network sets it. */
@@ -1640,7 +1749,7 @@ int main(void)
     solis_settings_set_24_hour(true);
     solis_launcher_open(&settings_app);
     settle();
-    while (!has_label(lv_screen_active(), "My device")) {
+    while (!has_label(lv_screen_active(), "Bluetooth")) {
         swipe_back();
         settle();
     }
@@ -1709,6 +1818,12 @@ int main(void)
     swipe_back();
     settle();
 
+    /* The other way round, for other regions. */
+    solis_settings_set_month_first(true);
+    run_ms(1000);
+    CHECK(has_label(lv_screen_active(), "Feb 28, 7:07 PM"));
+    solis_settings_set_month_first(false);
+
     /* Found by itself: off at first, and it asks nobody until turned on. */
     CHECK(!solis_settings_time_zone_auto() && sim_time_zone_lookups() == 0);
     solis_settings_set_wifi_enabled(false);
@@ -1737,8 +1852,31 @@ int main(void)
     run_ms(SOLIS_ZONE_RETRY_MIN_MS + 3000);
     CHECK(solis_settings_time_zone_state() == SOLIS_ZONE_SET);
     CHECK(has_label(lv_screen_active(), "Madrid"));
+    /* Wi-Fi off and on: it asks again. */
+    int lookups = sim_time_zone_lookups();
+    solis_settings_set_wifi_enabled(false);
+    run_ms(2000);
+    solis_settings_set_wifi_enabled(true);
+    run_ms(5000);
+    CHECK(sim_time_zone_lookups() == lookups + 1);
     solis_launcher_close_all();
     settle();
+    /* A full list: the one unused for longest makes room. */
+    static char names[SOLIS_WIFI_SAVED_MAX + 1][16];
+    const char *was = "Cafe Libre";
+    for (int i = 0; i <= SOLIS_WIFI_SAVED_MAX; i++) {
+        snprintf(names[i], sizeof names[i], "Cafe %d", i);
+        sim_wifi_rename(was, names[i]);
+        was = names[i];
+        solis_settings_wifi_join(was, "");
+        run_ms(2000);
+        CHECK(connected_to(was));
+    }
+    sim_wifi_rename(was, "Cafe Libre");
+    CHECK(solis_settings_wifi_saved_count() == SOLIS_WIFI_SAVED_MAX);
+    CHECK(!solis_settings_wifi_is_saved("Solis Home"));
+    CHECK(!solis_settings_wifi_is_saved("Cafe 0"));
+    CHECK(solis_settings_wifi_is_saved("Cafe 1"));
     /* All of it is kept. */
     solis_ui_deinit();
     solis_ui_init();
@@ -1749,6 +1887,125 @@ int main(void)
     solis_settings_set_time_zone_auto(false);
     sim_clock(0, true);
     run_ms(1500);
+
+    /* The settings' other sections. Airplane Mode turns Wi-Fi off, and back on
+     * after it. */
+    solis_launcher_close_all();
+    settle();
+    solis_settings_set_wifi_enabled(true);
+    run_ms(3000);
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(flip_switch("Airplane Mode", 0));
+    CHECK(solis_settings_airplane() && !solis_settings_wifi_enabled());
+    CHECK(solis_platform_wifi_state(NULL, 0) == SOLIS_WIFI_OFF);
+    solis_launcher_home();
+    run_ms(1500);
+    CHECK(shows(SOLIS_ICON_AIRPLANE));
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(flip_switch("Airplane Mode", 0));
+    CHECK(!solis_settings_airplane() && solis_settings_wifi_enabled());
+    solis_launcher_home();
+    run_ms(1500);
+    CHECK(!shows(SOLIS_ICON_AIRPLANE));
+    solis_launcher_open(&settings_app);
+    settle();
+    /* A page that says what's missing. */
+    CHECK(tap_text("Bluetooth"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Unavailable"));
+    swipe_back();
+    settle();
+    /* A light appearance, in Settings and at home. */
+    const lv_color_t dark_bg =
+        lv_obj_get_style_bg_color(lv_screen_active(), 0);
+    CHECK(tap_text("Appearance"));
+    settle();
+    CHECK(tap_text("Light"));
+    settle();
+    CHECK(solis_settings_light());
+    CHECK(lv_obj_get_style_bg_color(lv_screen_active(), 0).red > 200);
+    solis_launcher_home();
+    run_ms(1500);
+    CHECK(lv_obj_get_style_bg_color(lv_screen_active(), 0).red > 200);
+    solis_settings_set_light(false);
+    run_ms(1500);
+    CHECK(lv_color_eq(lv_obj_get_style_bg_color(lv_screen_active(), 0),
+                      dark_bg));
+    solis_launcher_close_all();
+    solis_launcher_open(&settings_app);
+    settle();
+    /* General: storage, and the region's dates. */
+    CHECK(tap_text("General"));
+    settle();
+    CHECK(tap_text("Storage"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "1.8 MB of 8 MB"));
+    CHECK(has_label(lv_screen_active(), "32 MB"));
+    swipe_back();
+    settle();
+    CHECK(tap_text("Language & Region"));
+    settle();
+    CHECK(tap_text("Dec 31"));
+    settle();
+    CHECK(solis_settings_month_first());
+    solis_settings_set_month_first(false);
+    swipe_back();
+    settle();
+    swipe_back();
+    settle();
+    /* The action button: nothing at first; then what's chosen, unless the open
+     * app uses it. */
+    bool was_muted = solis_settings_muted();
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_LONG);
+    run_ms(200);
+    CHECK(solis_settings_muted() == was_muted);
+    CHECK(tap_text("Action Button"));
+    settle();
+    CHECK(tap_text("Mute"));
+    settle();
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_LONG);
+    run_ms(200);
+    CHECK(solis_settings_muted() != was_muted);
+    CHECK(has_label(lv_layer_top(), was_muted ? "Mute off" : "Mute on"));
+    run_ms(2000);
+    CHECK(!has_label(lv_layer_top(), was_muted ? "Mute off" : "Mute on"));
+    CHECK(tap_text("Face"));
+    settle();
+    solis_launcher_open(&counter_app);
+    settle();
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_LONG);
+    settle();
+    CHECK(solis_launcher_current() == &counter_app);
+    solis_launcher_home();
+    settle();
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_LONG);
+    settle();
+    CHECK(solis_launcher_current() == &face_app);
+    solis_settings_set_action("none");
+    solis_settings_set_muted(was_muted);
+    solis_launcher_close_all();
+    settle();
+
+    /* The charging screen fades in over what's there, and out. */
+    solis_screen_set_on(true);
+    run_ms(SOLIS_SCREEN_FADE_IN_MS + 100);
+    solis_battery_charging_show(50);
+    lv_obj_t *charging = lv_obj_get_child(lv_layer_top(), -1);
+    run_ms(100);
+    lv_opa_t opa = lv_obj_get_style_opa(charging, 0);
+    CHECK(opa > LV_OPA_0 && opa < LV_OPA_COVER);
+    run_ms(200);
+    CHECK(lv_obj_get_style_opa(charging, 0) == LV_OPA_COVER);
+    uint32_t on_top = lv_obj_get_child_count(lv_layer_top());
+    solis_battery_charging_close();
+    CHECK(!solis_battery_charging_visible());
+    run_ms(100);
+    opa = lv_obj_get_style_opa(charging, 0);
+    CHECK(opa > LV_OPA_0 && opa < LV_OPA_COVER);
+    run_ms(300);
+    CHECK(lv_obj_get_child_count(lv_layer_top()) == on_top - 1);
 
     /* Torn down with one of these showing. */
     sim_battery(15, false, false);

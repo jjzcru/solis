@@ -12,8 +12,18 @@ set(SOLIS_UI_SRCS
     battery/solis_battery_charging.c
     screen/solis_screen.c
     screen/solis_power_off.c
+    screen/solis_action.c
     apps/apps.c
     apps/settings/settings_app.c
+    apps/settings/settings_ui.c
+    apps/settings/page_home.c
+    apps/settings/page_wifi.c
+    apps/settings/page_wifi_setup.c
+    apps/settings/page_battery.c
+    apps/settings/page_display.c
+    apps/settings/page_sound.c
+    apps/settings/page_general.c
+    apps/settings/page_date_time.c
     apps/face/face.c
     apps/face/face_model.c
     apps/counter/counter.c
@@ -29,11 +39,11 @@ set(SOLIS_UI_SRCS
 set(SOLIS_ICON_SIZES 12 16 21 24 32 48)
 include("${CMAKE_CURRENT_LIST_DIR}/../tools/icons/icons.cmake")
 
-# The version in solis.json, shown in Settings -> My device. Not in ESP-IDF's
+# The version in solis.json, shown in Settings -> General -> About. Not in ESP-IDF's
 # first pass over this file, in script mode, where properties can't be set.
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     include("${CMAKE_CURRENT_LIST_DIR}/../tools/version.cmake")
-    set_source_files_properties(apps/settings/settings_app.c PROPERTIES COMPILE_DEFINITIONS "SOLIS_VERSION=\"${SOLIS_VERSION}\"")
+    set_source_files_properties(apps/settings/page_general.c PROPERTIES COMPILE_DEFINITIONS "SOLIS_VERSION=\"${SOLIS_VERSION}\"")
 endif()
 
 if(ESP_PLATFORM)

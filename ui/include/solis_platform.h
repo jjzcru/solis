@@ -120,7 +120,8 @@ bool solis_platform_wifi_scanning(void);
 int solis_platform_wifi_networks(solis_wifi_network_t *out, int max);
 /* Joins a network: an empty password for an open one. Retries a few times,
  * then reports SOLIS_WIFI_FAILED. A lost connection is retried the same way.
- * Trying again after that is the UI's job (solis_settings.h). */
+ * A network that isn't there fails sooner. Trying again after that, or another
+ * network, is the UI's job (solis_settings.h). A scan under way is dropped. */
 void solis_platform_wifi_connect(const char *ssid, const char *password);
 void solis_platform_wifi_disconnect(void);
 /* The state, and the network being joined or joined (`ssid` may be NULL). */
@@ -133,9 +134,20 @@ typedef struct {
     char mac[18];
     char ipv4[16];
     char ipv6[46];
+    int rssi; /* the signal, dBm: about -50 is strong, -80 weak. 0: none */
 } solis_network_info_t;
 
 void solis_platform_network(solis_network_info_t *out);
+
+/* The flash, in KB: the firmware in the space set aside for it, what the store
+ * (solis_store.h) holds, and the whole chip. False if it isn't known. */
+typedef struct {
+    uint32_t firmware, firmware_max;
+    uint32_t saved, saved_max;
+    uint32_t total;
+} solis_storage_t;
+
+bool solis_platform_storage(solis_storage_t *out);
 
 /* Sound, through the speaker. Playing returns at once; the sound plays in the
  * background. */
