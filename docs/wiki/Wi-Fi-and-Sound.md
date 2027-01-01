@@ -97,8 +97,8 @@ A scan takes 1.2 s and a join 1 s, on LVGL's clock. Set up from phone serves the
 
 The Sound page has **volume** (applies while dragging; on release it saves and plays the chime at the new level), **mute** (keeps the volume to come back to), and **Play test sound**.
 
-- `firmware/main/sound.c`: the ES8311 codec and amplifier through the BSP (`bsp_audio_codec_speaker_init`, then `esp_codec_dev`). Sounds play on their own task, so the UI never waits. The codec is opened for each sound and closed after, so the amplifier is off (silent, and not drawing power) in between.
-- `ui/include/solis_chime.h`: the sounds' samples, worked out as they play: the test chime (A5 and E6) and the charging chime (E5 and B5, longer and about half as loud), which plays when the cable goes in. To change one, edit its line in the table there. Shared by the board and the simulator so both sound the same.
+- `firmware/main/sound.c`: the ES8311 codec and amplifier through the BSP (`bsp_audio_codec_speaker_init`, then `esp_codec_dev`). Sounds are worked out once, at startup, and play on their own task, ahead of drawing: worked out as they played, they broke up during animations. The codec is opened for each sound and closed after, so the amplifier is off (silent, and not drawing power) in between.
+- `ui/include/solis_chime.h`: the sounds' samples: the test chime (A5 and E6, struck) and the charging chime (E5 and B5, swelling into one soft sound), which plays when the cable goes in. To change one, edit its line in the table there. Shared by the board and the simulator so both sound the same.
 - Simulator: the Mac's speakers through SDL when there's a window; tests count the sounds instead (`sim_sounds_played()`, `sim_last_sound()`, `sim_volume()`).
 
 The microphones (ES7210) aren't used yet.
