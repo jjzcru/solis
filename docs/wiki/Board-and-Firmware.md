@@ -12,11 +12,11 @@
 | Touch | CST9217, I2C | Touch | Through the BSP |
 | Motion | QMI8658 accelerometer + gyroscope, I2C | Tilt, turns, knocks | Yes, see [Motion and Buttons](Motion-and-Buttons.md) |
 | Power | AXP2101, I2C 0x34 | Charging, battery level, PWR button | Battery level and charging (`firmware/main/power.c`; it writes only the interrupt flags, and the power off bit when asked to); PWR button: clicks and long presses, through the chip's interrupt flags |
-| Real-time clock | Not named in the docs, I2C | Time while off | Not yet |
+| Real-time clock | None | | Waveshare's introduction mentions one, but [the schematic](https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C/blob/main/hardware/schematic/ESP32-S3-Touch-AMOLED-1.75C-schematic.pdf) has none and nothing answers at I2C 0x51. The time is lost at power off. A board with a PCF85063A would use it (`firmware/main/clock_chip.c`) |
 | Audio | ES8311 (speaker out), ES7210 (2 mics in), I2S | Sound | Speaker: the chime, at the Settings volume (`firmware/main/sound.c`). Mics not yet |
 | Buttons | BOOT (GPIO0), PWR (AXP2101) | Input | Both. PWR turns the screen off and on, and held, shows the power off screen |
 
-The BSP is `waveshare/esp32_s3_touch_amoled_1_75c` 3.0.1, pinned in `firmware/main/idf_component.yml` with `waveshare/qmi8658` and `espressif/button`. It covers display, touch, brightness, I2C, audio and SPIFFS; not the IMU, power chip, RTC or buttons. There's no vibration motor or SD slot.
+The BSP is `waveshare/esp32_s3_touch_amoled_1_75c` 3.0.1, pinned in `firmware/main/idf_component.yml` with `waveshare/qmi8658` and `espressif/button`. It covers display, touch, brightness, I2C, audio and SPIFFS; not the IMU, power chip or buttons. There's no vibration motor or SD slot.
 
 ## Startup and threading
 

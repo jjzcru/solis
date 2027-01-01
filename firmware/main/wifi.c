@@ -17,6 +17,7 @@
 #include "esp_mac.h"
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
+#include "clock_chip.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -61,12 +62,19 @@ static void set_state(solis_wifi_state_t s)
     portEXIT_CRITICAL(&lock);
 }
 
+static void on_time_set(struct timeval *now)
+{
+    (void)now;
+    clock_chip_save(); /* for when the watch is off */
+}
+
 static void update_sntp(void)
 {
     if (sntp_wanted && sntp_online && !sntp_started) {
         /* The clock, from the internet; time_valid turns true once it's set. */
         esp_sntp_config_t config =
             ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+        config.sync_cb = on_time_set;
         sntp_started = esp_netif_sntp_init(&config) == ESP_OK;
     } else if (!sntp_wanted && sntp_started) {
         esp_netif_sntp_deinit();
