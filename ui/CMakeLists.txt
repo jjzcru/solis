@@ -6,6 +6,7 @@ set(SOLIS_UI_SRCS
     launcher/launcher_recents.c
     launcher/launcher_gesture.c
     settings/solis_settings.c
+    battery/solis_battery.c
     screen/solis_screen.c
     apps/apps.c
     apps/settings/settings_app.c

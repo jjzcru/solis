@@ -491,6 +491,58 @@ void solis_platform_network(solis_network_info_t *out)
     }
 }
 
+/* ---- battery: the C key plugs the charger in and out ----
+ *
+ * While plugged in it gains 1% every 2 s, up to full. */
+
+#define CHARGE_STEP_MS 2000
+
+static struct {
+    int percent;
+    bool plugged, charging;
+    bool key_was_down;
+    uint32_t stepped_at;
+} battery = {.percent = 80};
+
+static int64_t clock_ahead;
+static bool clock_set = true;
+
+void sim_battery(int percent, bool plugged, bool charging)
+{
+    battery.percent = percent;
+    battery.plugged = plugged;
+    battery.charging = charging;
+    battery.stepped_at = lv_tick_get();
+}
+
+void sim_clock(int64_t ahead_s, bool set)
+{
+    clock_ahead = ahead_s;
+    clock_set = set;
+}
+
+bool solis_platform_clock(int64_t *epoch)
+{
+    *epoch = time(NULL) + clock_ahead;
+    return clock_set;
+}
+
+void sim_battery_poll(void)
+{
+    bool down = sim_host_keys().cable;
+    if (down && !battery.key_was_down) {
+        sim_battery(battery.percent, !battery.plugged,
+                    !battery.plugged && battery.percent < 100);
+        SOLIS_LOGI("sim", "charger %s", battery.plugged ? "in" : "out");
+    }
+    battery.key_was_down = down;
+    if (battery.charging &&
+        lv_tick_elaps(battery.stepped_at) >= CHARGE_STEP_MS) {
+        battery.stepped_at = lv_tick_get();
+        battery.charging = ++battery.percent < 100;
+    }
+}
+
 void solis_platform_status(solis_status_t *out)
 {
     time_t now = time(NULL);
@@ -499,8 +551,9 @@ void solis_platform_status(solis_status_t *out)
     out->time_valid = true;
     out->hour = local.tm_hour;
     out->minute = local.tm_min;
-    out->battery_percent = 80;
-    out->charging = false;
+    out->battery_percent = battery.percent;
+    out->charging = battery.charging;
+    out->plugged = battery.plugged;
     char ssid[SOLIS_WIFI_SSID_MAX + 1];
     solis_wifi_state_t state = solis_platform_wifi_state(ssid, sizeof ssid);
     out->wifi_level = state == SOLIS_WIFI_OFF         ? -1

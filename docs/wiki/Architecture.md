@@ -24,7 +24,8 @@ The rule that keeps this working: **nothing in `ui/` includes ESP-IDF, SDL or OS
 | Function | Board (`firmware/main/`) | Simulator (`simulator/`) |
 | --- | --- | --- |
 | `solis_platform_name()` | `"ESP32-S3"` | `"simulator"` |
-| `solis_platform_status()` | Local time (invalid until something sets the clock); battery level and charging from the AXP2101, read at most every 2 s; Wi-Fi signal bars from the joined network (hidden when Wi-Fi is off) | The Mac's clock, 80% battery, full Wi-Fi |
+| `solis_platform_status()` | Local time (invalid until something sets the clock); battery level, charging and USB power from the AXP2101, read at most every 2 s; Wi-Fi signal bars from the joined network (hidden when Wi-Fi is off) | The Mac's clock; a battery that starts at 80%, with the **C** key plugging the charger in and out (tests call `sim_battery`); full Wi-Fi |
+| `solis_platform_clock()` | Seconds since 1970, once SNTP has set the clock | The Mac's clock (tests move it with `sim_clock`) |
 | `solis_platform_version()` | `esp_app_get_description()->version` (`git describe` at build time) | `git describe` when CMake configured |
 | `solis_platform_network()` | The station's MAC, and its IPv4 and IPv6 addresses from `esp_netif` | Made-up addresses |
 | `solis_platform_set_brightness()` | `bsp_display_brightness_set` (the panel's own brightness) | A black layer over the window |

@@ -20,6 +20,7 @@ typedef struct {
     bool spin_left, spin_right; /* Q, E */
     bool jolt;                  /* space */
     bool arm_down;              /* R */
+    bool cable;                 /* C: plugs the charger in and out */
 } sim_keys_t;
 
 /* All false when there's no keyboard. */

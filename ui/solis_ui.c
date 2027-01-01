@@ -1,6 +1,7 @@
 #include "solis_ui.h"
 
 #include "lvgl.h"
+#include "solis_battery.h"
 #include "solis_launcher.h"
 #include "solis_screen.h"
 #include "solis_settings.h"
@@ -8,6 +9,7 @@
 void solis_ui_init(void)
 {
     solis_settings_apply(); /* saved brightness and time zone, before anything is shown */
+    solis_battery_start();
     solis_launcher_start();
     solis_screen_start();
 }
@@ -34,5 +36,6 @@ void solis_ui_deinit(void)
 {
     solis_screen_stop();
     solis_launcher_stop();
+    solis_battery_stop();
     solis_settings_stop();
 }

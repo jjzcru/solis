@@ -142,7 +142,9 @@ bool power_read(power_state_t *out)
     }
     out->usb_powered = (status1 >> 5) & 1;
     out->battery_present = (status1 >> 3) & 1;
-    out->charging = (status2 >> 5) == 0x01;
+    /* The direction bits alone aren't trusted: without USB there's nothing to
+     * charge from, whatever they say. */
+    out->charging = out->usb_powered && (status2 >> 5) == 0x01;
     if (out->battery_present && read_reg(REG_BAT_PERCENT, &percent) &&
         percent <= 100) {
         out->percent = percent;

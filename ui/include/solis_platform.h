@@ -18,11 +18,17 @@ typedef struct {
     int hour;            /* local time, 0..23 */
     int minute;          /* 0..59 */
     int battery_percent; /* 0..100, or -1 if unknown (the icon is hidden) */
-    bool charging;
+    bool charging;       /* only ever true while plugged */
+    bool plugged;   /* the USB cable is giving power; a full battery is plugged
+                      but not charging */
     int wifi_level; /* -1 hidden, 0 disconnected, 1..3 signal bars */
 } solis_status_t;
 
 void solis_platform_status(solis_status_t *out);
+
+/* The time, in seconds since 1970 (UTC), for dating what's saved. False until
+ * the clock has been set. */
+bool solis_platform_clock(int64_t *epoch);
 
 /* The exact build, from `git describe` (e.g. "0.1.0-3-g27efee1"). The release's
  * version is SOLIS_VERSION, from solis.json. */

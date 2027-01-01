@@ -59,7 +59,7 @@ Like locking a phone (`ui/screen/solis_screen.c`, `solis_screen.h`):
 
 | | How |
 | --- | --- |
-| Off | A PWR click, or no touch or button press for the timeout in Settings → Display → **Turn off after** (15 s, 30 s, 1 min, 5 min, Never; 30 s by default) |
+| Off | A PWR click, or no touch or button press for the timeout in Settings → Battery → **Auto-lock** (15 s, 30 s, 1 min, 5 min, Never; 30 s by default) |
 | On | A PWR click, a BOOT press, a tap (Settings → Display → **Tap to wake**, on by default), or **raising the watch** to look at it (**Raise to wake**, on by default). The waking press or tap only wakes: it doesn't reach the app underneath. With Tap to wake off, a touch on the dark screen does nothing at all |
 
 While it's off, everything keeps running (apps, Wi-Fi, the clock) but nothing is drawn: a black cover goes on LVGL's system layer, is drawn once, and then invalidation is switched off (`lv_display_enable_invalidation`), so no change is even recorded. Waking turns it back on and redraws the whole screen. (Pausing LVGL's refresh timer instead doesn't hold: LVGL resumes it by itself on the next change.) On the board, `solis_platform_set_screen_on` also sets the panel's brightness to 0, which turns the AMOLED's light off. The waking tap is ignored until the finger lifts (`lv_indev_wait_release`).

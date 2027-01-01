@@ -6,6 +6,7 @@
 #include <time.h>
 
 #include "sim_platform.h"
+#include "solis_battery.h"
 #include "solis_launcher.h"
 #include "solis_screen.h"
 #include "solis_settings.h"
@@ -467,14 +468,14 @@ int main(void)
     solis_launcher_close_all();
     settle();
 
-    /* The timeout: chosen in Display, saved, and the screen turns off after that
+    /* The timeout: chosen in Battery (Auto-lock), saved, and the screen turns off after that
      * long without a touch or a press... */
     solis_launcher_open(&settings_app);
     settle();
-    CHECK(tap_text("Display & brightness"));
+    CHECK(tap_text("Battery"));
     settle();
     CHECK(has_label(lv_screen_active(), "Never")); /* as the tests set it */
-    CHECK(tap_text("Turn off after"));
+    CHECK(tap_text("Auto-lock"));
     settle();
     CHECK(tap_text("15 seconds"));
     settle();
@@ -1007,6 +1008,107 @@ int main(void)
     solis_launcher_close_all();
     settle();
 
+    /* Battery. Unplugging shows everywhere at once: My device went on saying
+     * "charging" until it was opened again. */
+    sim_battery(35, true, true);
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("My device"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "35%, charging"));
+    sim_battery(35, false, false);
+    run_ms(1000);
+    CHECK(has_label(lv_screen_active(), "35%"));
+    CHECK(!has_label(lv_screen_active(), "35%, charging"));
+    swipe_back();
+    settle();
+    CHECK(tap_text("Battery"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "On battery"));
+    /* That charge added nothing, so it isn't the last charge. */
+    run_ms(1000);
+    CHECK(has_label(lv_screen_active(), "None recorded yet"));
+    /* A charge lasts until the cable is out, even once full... */
+    sim_battery(35, true, true);
+    run_ms(2000);
+    CHECK(has_label(lv_screen_active(), "Charging"));
+    sim_battery(100, true, false);
+    run_ms(2000);
+    CHECK(has_label(lv_screen_active(), "Fully charged"));
+    CHECK(has_label(lv_screen_active(), "None recorded yet"));
+    sim_battery(100, false, false);
+    run_ms(2000);
+    CHECK(has_label(lv_screen_active(), "On battery"));
+    CHECK(has_label(lv_screen_active(), "Last charged to 100%"));
+    CHECK(has_label(lv_screen_active(), "+65%, Just now"));
+    /* ...and its age moves on while the page is open. */
+    run_ms(2 * 60 * 60 * 1000);
+    CHECK(has_label(lv_screen_active(), "+65%, 2 h ago"));
+    /* Usage per hour: two hours ago it charged; nothing used since. */
+    solis_battery_hour_t hours[SOLIS_BATTERY_HOURS];
+    const int newest = SOLIS_BATTERY_HOURS - 1;
+    solis_battery_hours(hours);
+    CHECK(hours[newest].on_battery && !hours[newest].on_charger);
+    CHECK(hours[newest].used == 0);
+    CHECK(hours[newest - 2].on_charger);
+    CHECK(!hours[0].on_battery && !hours[0].on_charger); /* not known */
+    /* Drops add up within the hour; the gauge wavering doesn't. */
+    sim_battery(90, false, false);
+    run_ms(15 * 60 * 1000);
+    for (int i = 0; i < 5; i++) {
+        sim_battery(91, false, false);
+        run_ms(1000);
+        sim_battery(90, false, false);
+        run_ms(1000);
+    }
+    sim_battery(84, false, false);
+    run_ms(15 * 60 * 1000);
+    solis_battery_hours(hours);
+    CHECK(hours[newest].used == 16);
+    CHECK(has_label(lv_screen_active(), "16%"));
+    CHECK(has_label(lv_screen_active(), "16% used"));
+    /* A failed read changes nothing. */
+    sim_battery(-1, false, false);
+    run_ms(2000);
+    CHECK(has_label(lv_screen_active(), "No battery"));
+    solis_battery_hours(hours);
+    CHECK(hours[newest].used == 16);
+    sim_battery(84, false, false);
+    run_ms(1000);
+
+    /* Battery percentage: off by default, saved, and it puts the number in
+     * home's status bar in place of the icon. */
+    CHECK(!solis_settings_battery_percentage());
+    solis_launcher_home();
+    settle();
+    CHECK(!has_label(lv_screen_active(), "84%"));
+    CHECK(has_label(lv_screen_active(), SOLIS_ICON_BATTERY_HIGH));
+    solis_launcher_open(&settings_app);
+    settle();
+    lv_obj_t *percentage = find_class(lv_screen_active(), &lv_switch_class);
+    CHECK(percentage);
+    lv_obj_scroll_to_view_recursive(percentage, LV_ANIM_OFF);
+    run_ms(50);
+    tap_obj(percentage);
+    settle();
+    int32_t percentage_saved = 0;
+    CHECK(solis_settings_battery_percentage());
+    CHECK(
+        solis_store_get_i32(SOLIS_SETTINGS_NS, "batt_pct", &percentage_saved) &&
+        percentage_saved == 1);
+    solis_launcher_close_all();
+    settle();
+    CHECK(has_label(lv_screen_active(), "84%"));
+    CHECK(!has_label(lv_screen_active(), SOLIS_ICON_BATTERY_HIGH));
+    lv_obj_t *bolt = find_label(lv_screen_active(), SOLIS_ICON_LIGHTNING_FILL);
+    CHECK(bolt && lv_obj_has_flag(bolt, LV_OBJ_FLAG_HIDDEN));
+    sim_battery(84, true, true);
+    run_ms(1500);
+    CHECK(!lv_obj_has_flag(bolt, LV_OBJ_FLAG_HIDDEN));
+    sim_battery(84, false, false);
+    run_ms(1500);
+    CHECK(lv_obj_has_flag(bolt, LV_OBJ_FLAG_HIDDEN));
+
     /* The UI can be torn down and started again (the simulator's hot reload does this),
      * even mid-transition, leaving nothing of its own behind. */
     solis_launcher_open(&counter_app);
@@ -1027,7 +1129,8 @@ int main(void)
     CHECK(sim_screen_on() && lv_display_is_invalidation_enabled(NULL));
     CHECK(timer_count() ==
           timers_at_home -
-              2); /* the status bar's and the screen timeout's are gone too */
+              3); /* the status bar's, the screen timeout's and the battery's
+                     are gone too */
     CHECK(!solis_launcher_is_running(&counter_app));
     CHECK(!solis_launcher_is_running(&about_app));
     CHECK(solis_store_set_i32(SOLIS_SETTINGS_NS, "brightness",
@@ -1035,9 +1138,26 @@ int main(void)
     solis_platform_wifi_enable(false); /* as after a reboot */
     solis_platform_set_volume(100);
     CHECK(solis_store_set_i32(SOLIS_SETTINGS_NS, "volume", 25));
+    /* An hour later, and the clock isn't set until the network sets it. */
+    sim_clock(60 * 60, false);
+    sim_battery(60, false, false);
     solis_ui_init();
     settle();
     run_ms(1500);
+    /* Until then the last charge has no age, and the history starts again... */
+    solis_battery_charge_t charged;
+    CHECK(solis_battery_last_charge(&charged));
+    CHECK(charged.from == 35 && charged.to == 100 && charged.age_s == -1);
+    solis_battery_hours(hours);
+    CHECK(hours[newest].on_battery && hours[newest].used == 0);
+    CHECK(!hours[newest - 1].on_battery && !hours[newest - 1].on_charger);
+    /* ...then the saved history goes back in its place, with its gap. */
+    sim_clock(60 * 60, true);
+    run_ms(1500);
+    CHECK(solis_battery_last_charge(&charged) && charged.age_s >= 60 * 60);
+    solis_battery_hours(hours);
+    CHECK(hours[newest].used == 0 && hours[newest - 1].used == 16);
+    CHECK(solis_settings_battery_percentage());
     /* Wi-Fi comes back on by itself and rejoins the saved network. */
     CHECK(solis_platform_wifi_state(ssid, sizeof ssid) ==
               SOLIS_WIFI_CONNECTED &&

@@ -4,13 +4,14 @@
  * enough to sit inside the circle, and room at the bottom for the home gesture.
  *
  * Pages: My device, Wi-Fi (and joining a network), Sound, Display &
- * brightness, Time zone. A page whose hardware is missing shows as
+ * brightness, Battery, Time zone. A page whose hardware is missing shows as
  * unavailable, as Brookesia does without the service. The values themselves
  * live in solis_settings.h. */
 #include <stdio.h>
 #include <string.h>
 
 #include "solis_app.h"
+#include "solis_battery.h"
 #include "solis_log.h"
 #include "solis_platform.h"
 #include "solis_settings.h"
@@ -26,6 +27,8 @@
 #define SUBTLE_COLOR 0x8E8E93
 #define ACCENT_COLOR 0x0A84FF
 #define DANGER_COLOR 0xFF453A
+#define GOOD_COLOR 0x30D158
+#define CHARGE_COLOR 0x64D2FF
 
 #define COLUMN_WIDTH 330
 #define HEADER_Y 30
@@ -46,8 +49,9 @@ typedef enum {
     PAGE_WIFI_PHONE, /* set up from a phone: the setup hotspot */
     PAGE_SOUND,
     PAGE_DISPLAY,
+    PAGE_BATTERY,
     PAGE_TIME_ZONE,
-    PAGE_SCREEN_TIMEOUT, /* under Display */
+    PAGE_SCREEN_TIMEOUT, /* Auto-lock, under Battery */
 } page_t;
 
 static lv_obj_t *screen;
@@ -70,13 +74,14 @@ static struct {
 } join;
 
 static void show(page_t which);
+static const char *battery_text(char *out, size_t size);
 
 static page_t parent_of(page_t which)
 {
     if (which == PAGE_WIFI_JOIN || which == PAGE_WIFI_PHONE) {
         return PAGE_WIFI;
     }
-    return which == PAGE_SCREEN_TIMEOUT ? PAGE_DISPLAY : PAGE_HOME;
+    return which == PAGE_SCREEN_TIMEOUT ? PAGE_BATTERY : PAGE_HOME;
 }
 
 /* ---- building blocks ---- */
@@ -389,6 +394,14 @@ static void home_page(void)
             sound);
     nav_row(main_card, PAGE_DISPLAY, SOLIS_ICON_SUN, 0xFF9F0A,
             "Display & brightness", percent);
+    solis_status_t st;
+    solis_platform_status(&st);
+    char battery[16] = "None";
+    if (st.battery_percent >= 0) {
+        snprintf(battery, sizeof battery, "%d%%", st.battery_percent);
+    }
+    nav_row(main_card, PAGE_BATTERY, SOLIS_ICON_BATTERY_HIGH, GOOD_COLOR,
+            "Battery", battery);
     nav_row(main_card, PAGE_TIME_ZONE, SOLIS_ICON_GLOBE, 0x30D158, "Time zone",
             solis_time_zones[solis_settings_time_zone()].name);
 }
@@ -455,14 +468,9 @@ static void device_page(void)
                 (unsigned long)(s / 3600), (unsigned long)(s / 60 % 60),
                 (unsigned long)(s % 60));
     row(status, NULL, 0, "Uptime", uptime, false);
-    solis_status_t st;
-    solis_platform_status(&st);
-    char battery[16] = "Unavailable";
-    if (st.battery_percent >= 0) {
-        lv_snprintf(battery, sizeof battery, "%d%%%s", st.battery_percent,
-                    st.charging ? ", charging" : "");
-    }
-    row(status, NULL, 0, "Battery", battery, false);
+    char battery[24];
+    row(status, NULL, 0, "Battery", battery_text(battery, sizeof battery),
+        false);
 }
 
 /* Sound: shown, as Brookesia shows a page whose service is missing. */
@@ -874,20 +882,6 @@ static void join_progress(void)
     }
 }
 
-/* "30 seconds", "1 minute", "Never". */
-static const char *timeout_name(int seconds, char *out, size_t size)
-{
-    if (seconds == 0) {
-        snprintf(out, size, "Never");
-    } else if (seconds % 60 == 0) {
-        snprintf(out, size, "%d minute%s", seconds / 60,
-                 seconds == 60 ? "" : "s");
-    } else {
-        snprintf(out, size, "%d seconds", seconds);
-    }
-    return out;
-}
-
 static void on_brightness(lv_event_t *e)
 {
     lv_obj_t *slider = lv_event_get_target(e);
@@ -927,11 +921,7 @@ static void display_page(void)
                solis_settings_brightness(), on_brightness);
 
     caption(column, "Screen");
-    char after[24];
     lv_obj_t *screen_card = card(column);
-    nav_row(screen_card, PAGE_SCREEN_TIMEOUT, SOLIS_ICON_MOON_STARS, 0x5E5CE6,
-            "Turn off after",
-            timeout_name(solis_settings_screen_timeout(), after, sizeof after));
     switch_in(row(screen_card, SOLIS_ICON_HAND_WAVING, 0x30D158,
                   "Raise to wake", NULL, false),
               solis_settings_raise_to_wake(), on_raise_to_wake);
@@ -948,6 +938,254 @@ static void display_page(void)
     row(appearance, SOLIS_ICON_MOON, 0x5E5CE6, "Theme", "Dark", false);
 }
 
+/* "30 seconds", "1 minute", "Never". */
+static const char *timeout_name(int seconds, char *out, size_t size)
+{
+    if (seconds == 0) {
+        snprintf(out, size, "Never");
+    } else if (seconds % 60 == 0) {
+        snprintf(out, size, "%d minute%s", seconds / 60,
+                 seconds == 60 ? "" : "s");
+    } else {
+        snprintf(out, size, "%d seconds", seconds);
+    }
+    return out;
+}
+
+/* ---- battery, after the iPhone's page ---- */
+
+/* "80%", or "80%, charging". */
+static const char *battery_text(char *out, size_t size)
+{
+    solis_status_t st;
+    solis_platform_status(&st);
+    if (st.battery_percent < 0) {
+        return "Unavailable";
+    }
+    snprintf(out, size, "%d%%%s", st.battery_percent,
+             st.charging ? ", charging" : "");
+    return out;
+}
+
+/* "Just now", "35 min ago", "2 h ago", "3 days ago"; "" if not known. */
+static const char *ago(int32_t seconds, char *out, size_t size)
+{
+    int minutes = (int)(seconds / 60), hours = minutes / 60, days = hours / 24;
+    if (seconds < 0) {
+        return "";
+    }
+    if (minutes == 0) {
+        return "Just now";
+    }
+    if (hours == 0) {
+        snprintf(out, size, "%d min ago", minutes);
+    } else if (days == 0) {
+        snprintf(out, size, "%d h ago", hours);
+    } else {
+        snprintf(out, size, "%d day%s ago", days, days == 1 ? "" : "s");
+    }
+    return out;
+}
+
+/* The last charge in words: "Last charged to 92%", and "+57%, 35 min ago". */
+static void last_charge(char *title, size_t title_size, char *detail,
+                        size_t detail_size)
+{
+    solis_battery_charge_t charge;
+    if (!solis_battery_last_charge(&charge)) {
+        snprintf(title, title_size, "Last charge");
+        snprintf(detail, detail_size, "None recorded yet");
+        return;
+    }
+    char when[24];
+    const char *age = ago(charge.age_s, when, sizeof when);
+    snprintf(title, title_size, "Last charged to %d%%", charge.to);
+    snprintf(detail, detail_size, "+%d%%%s%s", charge.to - charge.from,
+             age[0] ? ", " : "", age);
+}
+
+static uint32_t level_color(int percent)
+{
+    return percent <= 20 ? DANGER_COLOR : GOOD_COLOR;
+}
+
+/* The chart: a bar for each hour, as high as what was used in it, with the
+ * number above; a strip under the hours on the charger. No bar and a strip is
+ * an hour spent charging; a grey dash is an hour nothing is known about. */
+#define CHART_WIDTH (COLUMN_WIDTH - 28)
+#define CHART_STEP (CHART_WIDTH / SOLIS_BATTERY_HOURS)
+#define CHART_BAR_WIDTH 24
+#define CHART_BARS_HEIGHT 90
+#define CHART_NUMBER_HEIGHT 20
+#define CHART_MIN_TOP 10 /* percent: so 1% in an hour doesn't look like a lot */
+
+static lv_obj_t *block(lv_obj_t *parent, int32_t x, int32_t y, int32_t w,
+                       int32_t h, int32_t radius, uint32_t color)
+{
+    lv_obj_t *b = box(parent);
+    lv_obj_set_pos(b, x, y);
+    lv_obj_set_size(b, w, h);
+    lv_obj_set_style_radius(b, radius, 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(color), 0);
+    lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+    return b;
+}
+
+/* A small label in the chart, centred on `x`. */
+static void chart_text(lv_obj_t *c, const char *string, int32_t x, int32_t y,
+                       uint32_t color)
+{
+    lv_obj_t *label = text(c, string, &lv_font_montserrat_14, color);
+    lv_obj_set_width(label, 60);
+    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_pos(label, x - 30, y);
+}
+
+static void usage_chart(lv_obj_t *column)
+{
+    solis_battery_hour_t hours[SOLIS_BATTERY_HOURS];
+    solis_battery_hours(hours);
+    int top = CHART_MIN_TOP, total = 0;
+    bool charged = false;
+    for (int i = 0; i < SOLIS_BATTERY_HOURS; i++) {
+        top = LV_MAX(top, hours[i].used);
+        total += hours[i].used;
+        charged |= hours[i].on_charger;
+    }
+
+    lv_obj_t *c = card(column);
+    lv_obj_set_layout(c, LV_LAYOUT_NONE); /* placed by hand, not in rows */
+    lv_obj_t *title =
+        text(c, "Usage per hour", &lv_font_montserrat_16, TEXT_COLOR);
+    lv_obj_align(title, LV_ALIGN_TOP_LEFT, 14, 12);
+    lv_obj_t *sum = text(c, "", &lv_font_montserrat_14, SUBTLE_COLOR);
+    lv_label_set_text_fmt(sum, "%d%% used", total);
+    lv_obj_align(sum, LV_ALIGN_TOP_RIGHT, -14, 14);
+
+    const int32_t left = 14 + (CHART_WIDTH - CHART_STEP * 8) / 2;
+    const int32_t base = 40 + CHART_NUMBER_HEIGHT + CHART_BARS_HEIGHT;
+    for (int i = 0; i < SOLIS_BATTERY_HOURS; i++) {
+        const int32_t x = left + i * CHART_STEP;
+        const int32_t bar_x = x + (CHART_STEP - CHART_BAR_WIDTH) / 2;
+        if (hours[i].on_battery) {
+            int32_t h = LV_MAX(hours[i].used * CHART_BARS_HEIGHT / top, 3);
+            block(c, bar_x, base - h, CHART_BAR_WIDTH, h, h > 8 ? 4 : 1,
+                  GOOD_COLOR);
+            char used[16];
+            snprintf(used, sizeof used, "%d%%", hours[i].used);
+            chart_text(c, used, x + CHART_STEP / 2,
+                       base - h - CHART_NUMBER_HEIGHT, TEXT_COLOR);
+        } else if (!hours[i].on_charger) {
+            block(c, bar_x + 6, base - 8, CHART_BAR_WIDTH - 12, 2, 0,
+                  SUBTLE_COLOR);
+        }
+        if (hours[i].on_charger) {
+            /* As wide as the hour, so neighbours join into one line. */
+            block(c, x, base + 4, CHART_STEP, 4, 0, CHARGE_COLOR);
+        }
+    }
+    block(c, left, base, CHART_STEP * SOLIS_BATTERY_HOURS, 1, 0, DIVIDER_COLOR);
+
+    const int32_t below = base + 14;
+    chart_text(c, "8 h ago", left + 26, below, SUBTLE_COLOR);
+    chart_text(c, "4 h ago", left + 4 * CHART_STEP, below, SUBTLE_COLOR);
+    chart_text(c, "Now", left + 8 * CHART_STEP - 15, below, SUBTLE_COLOR);
+    if (charged) { /* what the strip means */
+        block(c, left, below + 30, 16, 4, 0, CHARGE_COLOR);
+        lv_obj_t *key =
+            text(c, "On the charger", &lv_font_montserrat_14, SUBTLE_COLOR);
+        lv_obj_set_pos(key, left + 24, below + 23);
+    }
+    lv_obj_set_height(c, below + (charged ? 52 : 30));
+}
+
+static void on_battery_percentage(lv_event_t *e)
+{
+    solis_settings_set_battery_percentage(
+        lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+
+static void battery_page(void)
+{
+    header("Battery", true);
+    lv_obj_t *column = list();
+    solis_status_t st;
+    solis_platform_status(&st);
+    bool present = st.battery_percent >= 0;
+
+    /* The charge now: the number, what it's doing, and a bar. */
+    lv_obj_t *c = card(column);
+    lv_obj_t *now = box(c);
+    lv_obj_set_size(now, LV_PCT(100), 72);
+    lv_obj_set_style_pad_hor(now, 14, 0);
+    lv_obj_set_style_pad_column(now, 6, 0);
+    lv_obj_set_flex_flow(now, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(now, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *number = text(now, "--", &lv_font_montserrat_48, TEXT_COLOR);
+    if (present) {
+        lv_label_set_text_fmt(number, "%d%%", st.battery_percent);
+    }
+    lv_obj_set_flex_grow(number, 1);
+    if (st.charging) {
+        text(now, SOLIS_ICON_LIGHTNING_FILL, &solis_icons_16, GOOD_COLOR);
+    }
+    text(now,
+         !present                                  ? "No battery"
+         : st.charging                             ? "Charging"
+         : st.plugged && st.battery_percent == 100 ? "Fully charged"
+         : st.plugged                              ? "Plugged in"
+                                                   : "On battery",
+         &lv_font_montserrat_16, SUBTLE_COLOR);
+
+    lv_obj_t *track = box(c);
+    lv_obj_set_size(track, COLUMN_WIDTH - 28, 10);
+    lv_obj_set_style_margin_left(track, 14, 0);
+    lv_obj_set_style_margin_bottom(track, 16, 0);
+    lv_obj_set_style_radius(track, 5, 0);
+    lv_obj_set_style_bg_color(track, lv_color_hex(DIVIDER_COLOR), 0);
+    lv_obj_set_style_bg_opa(track, LV_OPA_COVER, 0);
+    if (present) {
+        lv_obj_t *level = box(track);
+        lv_obj_set_size(
+            level, LV_MAX((COLUMN_WIDTH - 28) * st.battery_percent / 100, 10),
+            10);
+        lv_obj_set_style_radius(level, 5, 0);
+        lv_obj_set_style_bg_color(
+            level, lv_color_hex(level_color(st.battery_percent)), 0);
+        lv_obj_set_style_bg_opa(level, LV_OPA_COVER, 0);
+    }
+
+    /* The last charge, its details small under it. */
+    char title[32], detail[40];
+    last_charge(title, sizeof title, detail, sizeof detail);
+    lv_obj_t *r = row(c, NULL, 0, title, NULL, false);
+    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_hor(r, 14, 0);
+    lv_obj_set_style_pad_row(r, 2, 0);
+    lv_obj_set_flex_grow(lv_obj_get_child(r, 0), 0);
+    text(r, detail, &lv_font_montserrat_14, SUBTLE_COLOR);
+
+    caption(column, "Last 8 hours");
+    usage_chart(column);
+
+    caption(column, "Options");
+    lv_obj_t *options = card(column);
+    switch_in(row(options, SOLIS_ICON_BATTERY_HIGH, GOOD_COLOR,
+                  "Battery percentage", NULL, false),
+              solis_settings_battery_percentage(), on_battery_percentage);
+    char after[24];
+    nav_row(options, PAGE_SCREEN_TIMEOUT, SOLIS_ICON_LOCK_SIMPLE_FILL, 0x5E5CE6,
+            "Auto-lock",
+            timeout_name(solis_settings_screen_timeout(), after, sizeof after));
+    note(column, "Battery percentage shows the charge as a number at the top "
+                 "of the home screen, instead of the icon. Auto-lock turns "
+                 "the screen off when it isn't being used, which saves "
+                 "battery.");
+}
+
 static void on_screen_timeout(lv_event_t *e)
 {
     solis_settings_set_screen_timeout((int)(intptr_t)lv_event_get_user_data(e));
@@ -956,7 +1194,7 @@ static void on_screen_timeout(lv_event_t *e)
 
 static void screen_timeout_page(void)
 {
-    header("Turn off after", true);
+    header("Auto-lock", true);
     lv_obj_t *column = list();
     lv_obj_t *options = card(column);
     for (size_t i = 0; i < solis_screen_timeout_count; i++) {
@@ -1014,20 +1252,31 @@ static void time_zone_page(void)
 /* ---- navigation ---- */
 
 /* What a page shows that can change while it's open, as text: the page is
- * redrawn when this changes. Only the list, My device (its network) and the
- * Wi-Fi pages change by themselves (a scan finishing, a join succeeding). */
+ * redrawn when this changes: a scan finishing, a join succeeding, the charger
+ * plugged in or out. Anything a page shows that changes by itself must be here,
+ * or the page goes on showing the old value. */
 static void describe(page_t which, char *out, size_t size)
 {
     out[0] = '\0';
     char ssid[SOLIS_WIFI_SSID_MAX + 1] = "",
                                     saved[SOLIS_WIFI_SSID_MAX + 1] = "";
+    char battery[24];
     if (which == PAGE_HOME) {
-        snprintf(out, size, "%s", wifi_summary(ssid, sizeof ssid));
+        snprintf(out, size, "%s|%s", wifi_summary(ssid, sizeof ssid),
+                 battery_text(battery, sizeof battery));
+    } else if (which == PAGE_BATTERY) {
+        solis_status_t st;
+        solis_platform_status(&st);
+        char title[32], detail[40];
+        last_charge(title, sizeof title, detail, sizeof detail);
+        snprintf(out, size, "%s|%d|%lu|%s|%s",
+                 battery_text(battery, sizeof battery), st.plugged,
+                 (unsigned long)solis_battery_revision(), title, detail);
     } else if (which == PAGE_DEVICE) {
         solis_network_info_t info;
         solis_platform_network(&info);
-        snprintf(out, size, "%s|%s|%s", wifi_summary(ssid, sizeof ssid),
-                 info.ipv4, info.ipv6);
+        snprintf(out, size, "%s|%s|%s|%s", wifi_summary(ssid, sizeof ssid),
+                 info.ipv4, info.ipv6, battery_text(battery, sizeof battery));
     } else if (which == PAGE_WIFI_PHONE) {
         uint32_t color;
         portal_progress(out, size, &color);
@@ -1126,6 +1375,9 @@ static void show(page_t which)
         break;
     case PAGE_DISPLAY:
         display_page();
+        break;
+    case PAGE_BATTERY:
+        battery_page();
         break;
     case PAGE_TIME_ZONE:
         time_zone_page();

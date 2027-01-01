@@ -83,13 +83,20 @@ void solis_platform_set_time_zone(const char *posix_tz)
     tzset();
 }
 
+bool solis_platform_clock(int64_t *epoch)
+{
+    /* It starts at 1970, until SNTP sets it (wifi.c); there's no RTC driver. */
+    *epoch = time(NULL);
+    return *epoch >= 1735689600; /* 2025-01-01 */
+}
+
 void solis_platform_status(solis_status_t *out)
 {
     time_t now = time(NULL);
     struct tm local;
     localtime_r(&now, &local);
-    /* Nothing sets the clock yet (no RTC driver or SNTP), so it starts at 1970. */
-    out->time_valid = local.tm_year + 1900 >= 2025;
+    int64_t epoch;
+    out->time_valid = solis_platform_clock(&epoch);
     out->hour = local.tm_hour;
     out->minute = local.tm_min;
     /* The AXP2101, read at most every 2 s: the status bar asks often, and each
@@ -107,6 +114,7 @@ void solis_platform_status(solis_status_t *out)
     }
     out->battery_percent = power.percent;
     out->charging = power.charging;
+    out->plugged = power.usb_powered;
     out->wifi_level = wifi_signal_bars();
 }
 

@@ -34,6 +34,7 @@ static int brightness = SOLIS_SETTINGS_DEFAULT_BRIGHTNESS;
 static int screen_timeout = SOLIS_SETTINGS_DEFAULT_SCREEN_TIMEOUT;
 static bool raise_to_wake = true;
 static bool tap_to_wake = true;
+static bool battery_percentage;
 static size_t time_zone;
 static bool wifi_on;
 static int volume = SOLIS_SETTINGS_DEFAULT_VOLUME;
@@ -116,6 +117,10 @@ void solis_settings_apply(void)
     int32_t saved_tap;
     tap_to_wake =
         !solis_store_get_i32(SOLIS_SETTINGS_NS, "tap", &saved_tap) || saved_tap;
+    int32_t saved_percentage;
+    battery_percentage =
+        solis_store_get_i32(SOLIS_SETTINGS_NS, "batt_pct", &saved_percentage) &&
+        saved_percentage;
     int32_t saved_volume, saved_mute;
     volume = solis_store_get_i32(SOLIS_SETTINGS_NS, "volume", &saved_volume)
                  ? clamp_percent((int)saved_volume)
@@ -216,6 +221,20 @@ void solis_settings_set_tap_to_wake(bool on)
         SOLIS_LOGE(TAG, "couldn't save tap to wake");
     }
     SOLIS_LOGI(TAG, "tap to wake %s", on ? "on" : "off");
+}
+
+bool solis_settings_battery_percentage(void)
+{
+    return battery_percentage;
+}
+
+void solis_settings_set_battery_percentage(bool on)
+{
+    battery_percentage = on;
+    if (!solis_store_set_i32(SOLIS_SETTINGS_NS, "batt_pct", on)) {
+        SOLIS_LOGE(TAG, "couldn't save battery percentage");
+    }
+    SOLIS_LOGI(TAG, "battery percentage %s", on ? "on" : "off");
 }
 
 int solis_settings_volume(void)

@@ -10,6 +10,7 @@
  *   screen off   seconds, 0 never        "settings"/"timeout"
  *   raise wakes  0 or 1                  "settings"/"raise"
  *   tap wakes    0 or 1                  "settings"/"tap"
+ *   battery %    0 or 1                  "settings"/"batt_pct"
  *   volume       0..100 percent          "settings"/"volume"
  *   muted        0 or 1                  "settings"/"mute"
  *   Wi-Fi on     0 or 1                  "settings"/"wifi_on"
@@ -59,6 +60,11 @@ void solis_settings_set_raise_to_wake(bool on);
  * touch on the dark screen does nothing (and still never reaches the app). */
 bool solis_settings_tap_to_wake(void);
 void solis_settings_set_tap_to_wake(bool on);
+
+/* Battery percentage: home's status bar shows the level as a number instead of
+ * the battery icon. Off by default. */
+bool solis_settings_battery_percentage(void);
+void solis_settings_set_battery_percentage(bool on);
 
 /* Sound. Like brightness, volume applies at once and saves when asked; muting
  * keeps the volume, to come back to. */

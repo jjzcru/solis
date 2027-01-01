@@ -4,8 +4,8 @@
 
 typedef struct {
     bool battery_present;
-    int percent; /* 0..100, or -1 without a battery or a reading */
-    bool charging;
+    int percent;   /* 0..100, or -1 without a battery or a reading */
+    bool charging; /* only ever true while usb_powered */
     bool usb_powered;
 } power_state_t;
 

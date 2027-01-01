@@ -4,6 +4,7 @@
  * the grid is 2 x 2 per page so it fits inside the round screen. */
 #include "launcher_internal.h"
 #include "solis_platform.h"
+#include "solis_settings.h"
 #include "solis_ui.h"
 
 #define STATUS_BAR_HEIGHT 64
@@ -22,7 +23,8 @@
 
 static lv_obj_t *wifi_label;
 static lv_obj_t *clock_label;
-static lv_obj_t *battery_label;
+static lv_obj_t *battery_label; /* the icon, or the number */
+static lv_obj_t *bolt_label;    /* beside the number, while charging */
 static lv_obj_t *pages;
 static lv_obj_t *dots;
 
@@ -78,9 +80,22 @@ void launcher_home_refresh_status(void)
         lv_obj_add_flag(battery_label, LV_OBJ_FLAG_HIDDEN);
     } else {
         lv_obj_remove_flag(battery_label, LV_OBJ_FLAG_HIDDEN);
-        lv_label_set_text(battery_label, battery_icon(status.battery_percent,
-                                                      status.charging));
+        if (solis_settings_battery_percentage()) {
+            lv_obj_set_style_text_font(battery_label, &lv_font_montserrat_16,
+                                       0);
+            lv_label_set_text_fmt(battery_label, "%d%%",
+                                  status.battery_percent);
+        } else {
+            lv_obj_set_style_text_font(battery_label, &solis_icons_24, 0);
+            lv_label_set_text(
+                battery_label,
+                battery_icon(status.battery_percent, status.charging));
+        }
     }
+    /* The icon has its own bolt. */
+    lv_obj_set_flag(bolt_label, LV_OBJ_FLAG_HIDDEN,
+                    status.battery_percent < 0 || !status.charging ||
+                        !solis_settings_battery_percentage());
 
     if (status.wifi_level < 0) {
         lv_obj_add_flag(wifi_label, LV_OBJ_FLAG_HIDDEN);
@@ -113,7 +128,11 @@ static void create_status_bar(lv_obj_t *screen)
     lv_obj_set_style_text_font(clock_label, &lv_font_montserrat_24, 0);
 
     battery_label = lv_label_create(bar);
-    lv_obj_set_style_text_font(battery_label, &solis_icons_24, 0);
+
+    bolt_label = lv_label_create(bar);
+    lv_obj_set_style_text_font(bolt_label, &solis_icons_16, 0);
+    lv_obj_set_style_margin_left(bolt_label, -8, 0); /* close to the number */
+    lv_label_set_text(bolt_label, SOLIS_ICON_LIGHTNING_FILL);
 
     launcher_home_refresh_status();
 }

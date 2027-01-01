@@ -224,6 +224,7 @@ int main(int argc, char **argv)
 #endif
         poll_boot_key();
         poll_power_key();
+        sim_battery_poll();
         uint32_t wait_ms = lv_timer_handler();
         SDL_Delay(LV_CLAMP(1, wait_ms, 10));
     }

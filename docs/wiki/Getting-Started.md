@@ -59,6 +59,7 @@ In the window:
 | Arrow keys | Tilt the watch (the motion sensor) |
 | Q / E | Spin it |
 | Space | Knock it |
+| C | Plug the charger in and out |
 | B | The BOOT button (click, double click, hold 1.5 s) |
 | P | The power button (PWR): a click turns the screen off and on |
 | R | Hold: the arm hanging down. Let go: raising the watch, which wakes the screen (raise to wake) |

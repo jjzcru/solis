@@ -53,6 +53,7 @@ NVS, ESP-IDF's key-value store, in the `nvs` partition (24 KB, room for several 
 | Screen timeout, seconds (0 never) | `settings`/`timeout` (integer) | 30 |
 | Raise to wake | `settings`/`raise` (integer, 0 or 1) | 1 |
 | Tap to wake | `settings`/`tap` (integer, 0 or 1) | 1 |
+| Battery percentage in the status bar | `settings`/`batt_pct` (integer, 0 or 1) | 0 |
 | Volume, 0–100 % | `settings`/`volume` (integer) | 60 |
 | Muted | `settings`/`mute` (integer, 0 or 1) | 0 |
 | Wi-Fi on | `settings`/`wifi_on` (integer, 0 or 1) | 0 |
@@ -61,6 +62,12 @@ NVS, ESP-IDF's key-value store, in the `nvs` partition (24 KB, room for several 
 `solis_settings_apply()` loads and applies them at startup, from `solis_ui_init()`, before anything is drawn. `solis_settings_set_brightness(percent, save)` applies at once and saves only when asked: the Display page's slider applies while dragging and saves on release. `solis_settings_set_time_zone(index)` picks from `solis_time_zones[]` (ESP-Brookesia's list plus London, US Central and Panama) and saves. Volume works like brightness; muting keeps the volume to come back to.
 
 Wi-Fi keeps one saved network, whether it was typed on the watch or sent from a phone through the setup hotspot (Settings → Wi-Fi → Set up from phone). Like ESP-Brookesia, a network is saved only after joining it succeeds, so a mistyped password never replaces a working one. At startup, if Wi-Fi was on, it turns on and rejoins the saved network. The password is stored as plain text in NVS, as ESP-IDF itself does unless NVS encryption is turned on.
+
+## Battery history
+
+`ui/battery/solis_battery.c` keeps what Settings → Battery shows, in the `battery` namespace: `history` (a blob: the last 8 hours in quarters of an hour, saved every 15 minutes), `charge` (a blob: the last charge, saved when the cable comes out) and `from` (an integer: the level a charge under way started at, so a restart doesn't lose it).
+
+The board's clock doesn't survive a power cut, so time is counted from startup and the history is saved with the real time. After a restart it's put back, leaving a gap for the time off, once SNTP sets the clock. Without Wi-Fi the chart starts empty after a restart.
 
 ## Larger data
 
