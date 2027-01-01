@@ -158,6 +158,7 @@ bool solis_platform_storage(solis_storage_t *out);
 typedef enum {
     SOLIS_SOUND_CHIME, /* two rising notes: Settings' test sound, and volume feedback */
     SOLIS_SOUND_CHARGING, /* softer: the cable went in */
+    SOLIS_SOUND_COUNT,
 } solis_sound_t;
 
 /* False if there's no speaker; Settings then shows Sound as unavailable. */

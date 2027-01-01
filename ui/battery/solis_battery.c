@@ -182,8 +182,7 @@ static void follow_low(const solis_status_t *status)
     if (status->plugged) {
         solis_battery_alert_close();
         if (charged_to < 0 && lowest >= 0) { /* it was off the cable before */
-            solis_battery_charging_show(percent);
-            solis_platform_play(SOLIS_SOUND_CHARGING); /* silent if muted */
+            solis_battery_charging_begin(percent);
         }
         if (charged_to >= 0 && charged_to < SOLIS_LOW_POWER_END &&
             percent >= SOLIS_LOW_POWER_END && solis_settings_low_power()) {
