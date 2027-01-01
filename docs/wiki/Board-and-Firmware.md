@@ -7,16 +7,16 @@
 | Part | Chip | Used for | In solis |
 | --- | --- | --- | --- |
 | Microcontroller | ESP32-S3R8: 2 × 240 MHz, 512 KB SRAM, 8 MB octal PSRAM, Wi-Fi, Bluetooth LE | Everything | Yes. Wi-Fi as a station, with SNTP for the clock (`firmware/main/wifi.c`); Bluetooth not yet |
-| Flash | 32 MB | Code, NVS, files | 8 MB app partition, 24 KB NVS |
+| Flash | 32 MB | Code, NVS, files | Two 7.9 MB places for the app, 24 KB NVS, 16 MB set aside for files |
 | Display | CO5300, 466 × 466 AMOLED, QSPI | The screen | Through the BSP; brightness from Settings |
 | Touch | CST9217, I2C | Touch | Through the BSP |
 | Motion | QMI8658 accelerometer + gyroscope, I2C | Tilt, turns, knocks | Yes, see [Motion and Buttons](Motion-and-Buttons.md) |
-| Power | AXP2101, I2C 0x34 | Charging, battery level, PWR button | Battery level and charging (`firmware/main/power.c`; it writes only the interrupt flags); PWR button: clicks, through the chip's interrupt flags |
-| Real-time clock | Not named in the docs, I2C | Time while off | Not yet |
+| Power | AXP2101, I2C 0x34 | Charging, battery level, PWR button | Battery level and charging (`firmware/main/power.c`; it writes only the interrupt flags, and the power off bit when asked to); PWR button: clicks and long presses, through the chip's interrupt flags |
+| Real-time clock | None | | Waveshare's introduction mentions one, but [the schematic](https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C/blob/main/hardware/schematic/ESP32-S3-Touch-AMOLED-1.75C-schematic.pdf) has none and nothing answers at I2C 0x51. The time is lost at power off. A board with a PCF85063A would use it (`firmware/main/clock_chip.c`) |
 | Audio | ES8311 (speaker out), ES7210 (2 mics in), I2S | Sound | Speaker: the chime, at the Settings volume (`firmware/main/sound.c`). Mics not yet |
-| Buttons | BOOT (GPIO0), PWR (AXP2101) | Input | Both. PWR turns the screen off and on; its interrupt flags are the power driver's only writes |
+| Buttons | BOOT (GPIO0), PWR (AXP2101) | Input | Both. PWR turns the screen off and on, and held, shows the power off screen |
 
-The BSP is `waveshare/esp32_s3_touch_amoled_1_75c` 3.0.1, pinned in `firmware/main/idf_component.yml` with `waveshare/qmi8658` and `espressif/button`. It covers display, touch, brightness, I2C, audio and SPIFFS; not the IMU, power chip, RTC or buttons. There's no vibration motor or SD slot.
+The BSP is `waveshare/esp32_s3_touch_amoled_1_75c` 3.0.1, pinned in `firmware/main/idf_component.yml` with `waveshare/qmi8658` and `espressif/button`. It covers display, touch, brightness, I2C, audio and SPIFFS; not the IMU, power chip or buttons. There's no vibration motor or SD slot.
 
 ## Startup and threading
 
@@ -31,15 +31,26 @@ See [Architecture](Architecture.md#startup). In short: `app_main` mounts NVS, st
 | `CONFIG_LV_USE_SNAPSHOT=y` | Recents cards. Without memory for one, the card shows the app's icon |
 | Montserrat 14, 16, 28, 48 | The only text fonts compiled in; `simulator/lv_conf.h` enables the same set. Icons have their own fonts |
 | `CONFIG_LWIP_IPV6_AUTOCONFIG=y` | A global IPv6 address, when the router announces one |
+| `CONFIG_PM_ENABLE=y` | Lets the processor slow down with the screen off. See [Battery and Power](Battery-and-Power.md#with-the-screen-off) |
 | Console on USB Serial/JTAG | Logs out of the USB-C port |
 
 `firmware/sdkconfig` is generated from the defaults and isn't committed. After changing `sdkconfig.defaults`, delete `firmware/sdkconfig` so the next build picks the change up.
 
 **Debug builds.** The firmware is compiled for speed. To compile it for debugging, copy `.env.example` to `.env` and set `SOLIS_DEBUG=1`; every `tools/dev/fw.sh` command then uses the debug build, in `firmware/build-debug/` with its own `sdkconfig` (delete that folder after changing `sdkconfig.defaults`). For one command: `SOLIS_DEBUG=1 tools/dev/fw.sh build`. Running `idf.py` directly doesn't read `.env`.
 
-**Partitions** (`firmware/partitions.csv`): NVS 24 KB at `0x9000`, PHY data, and an 8 MB app at `0x10000`. About 23 MB of flash is unused, for later: a filesystem, OTA slots, a larger NVS. Changing the table means reflashing everything.
+**Partitions** (`firmware/partitions.csv`):
 
-The app is about 760 KB, so 91% of its partition is free.
+| Name | At | Size | Holds |
+| --- | --- | --- | --- |
+| `nvs` | `0x9000` | 24 KB | Settings and data ([Storage](Storage.md)) |
+| `phy_init` | `0xF000` | 4 KB | Radio calibration |
+| `otadata` | `0x10000` | 8 KB | Which of the two below to start |
+| `ota_0`, `ota_1` | `0x20000`, `0x810000` | 7.9 MB each | Solis: one runs, the other takes the next [update](Updates.md) |
+| `files` | `0x1000000` | 16 MB | Nothing yet |
+
+Everything the chip starts from is in the first 16 MB. A change of this table needs a flash over the cable; leaving `nvs` where it is keeps the settings.
+
+The app is about 1.8 MB, so 77% of its place is free.
 
 ## Flashing
 

@@ -4,8 +4,10 @@
 #include <string.h>
 
 #include "lvgl.h"
+#include "solis_cities.h"
 #include "solis_log.h"
 #include "solis_platform.h"
+#include "solis_screen.h"
 #include "solis_store.h"
 
 #define TAG "settings"
@@ -34,7 +36,17 @@ static int brightness = SOLIS_SETTINGS_DEFAULT_BRIGHTNESS;
 static int screen_timeout = SOLIS_SETTINGS_DEFAULT_SCREEN_TIMEOUT;
 static bool raise_to_wake = true;
 static bool tap_to_wake = true;
-static size_t time_zone;
+static bool battery_percentage;
+static bool low_power;
+static size_t time_zone; /* solis_time_zone_count: `city` instead */
+static const solis_city_t *city;
+static bool time_zone_auto;
+static bool time_auto = true;
+static bool hours_24 = true;
+static bool airplane, airplane_wifi; /* and Wi-Fi was on before it */
+static bool light;
+static bool month_first;
+static char action[32];
 static bool wifi_on;
 static int volume = SOLIS_SETTINGS_DEFAULT_VOLUME;
 static bool muted;
@@ -49,6 +61,39 @@ static void apply_volume(void)
     solis_platform_set_volume(muted ? 0 : volume);
 }
 
+static bool load_flag(const char *key, bool by_default)
+{
+    int32_t saved;
+    return solis_store_get_i32(SOLIS_SETTINGS_NS, key, &saved) ? saved != 0
+                                                              : by_default;
+}
+
+static void save_flag(const char *key, bool on)
+{
+    if (!solis_store_set_i32(SOLIS_SETTINGS_NS, key, on)) {
+        SOLIS_LOGE(TAG, "couldn't save %s", key);
+    }
+}
+
+static const solis_city_t *find_city(const char *name)
+{
+    for (size_t i = 0; i < solis_city_count; i++) {
+        if (strcmp(solis_cities[i].name, name) == 0) {
+            return &solis_cities[i];
+        }
+    }
+    return NULL;
+}
+
+/* Looking up the time zone; runs while that's automatic. */
+static struct {
+    lv_timer_t *timer;
+    solis_zone_state_t state;
+    uint32_t done_at; /* the last answer, or failure */
+    uint32_t wait;    /* before the next try after a failure */
+} zone;
+static void start_finding_zone(void);
+
 /* A join waiting for its outcome, saved if it succeeds. */
 static struct {
     char ssid[SOLIS_WIFI_SSID_MAX + 1];
@@ -56,17 +101,36 @@ static struct {
 } pending;
 static lv_timer_t *pending_timer;
 
-static void rejoin_saved(void);
+/* The saved networks, as stored: the last one used first. */
+#define NETWORKS_VERSION 1
+static struct {
+    uint8_t version, count;
+    struct {
+        char ssid[SOLIS_WIFI_SSID_MAX + 1];
+        char password[SOLIS_WIFI_PASSWORD_MAX + 1]; /* "" for an open one */
+    } list[SOLIS_WIFI_SAVED_MAX];
+} networks;
+static void load_networks(void);
 
-/* Trying the saved network again after a failure; runs while Wi-Fi is on. */
+/* Looking for a saved network; runs while Wi-Fi is on. */
+#define MAX_FOUND 20
 static struct {
     lv_timer_t *timer;
-    bool waiting; /* a join failed, at failed_at */
-    uint32_t failed_at;
-    uint32_t delay; /* from the failure to the next try */
-} retry;
-
-static void start_retrying(void);
+    enum {
+        LOOK_NO,      /* connected, connecting, or not wanted */
+        LOOK_HOLD,    /* a join the user asked for failed */
+        LOOK_SCAN,    /* searching */
+        LOOK_JOINING, /* one of them */
+        LOOK_WAIT,    /* none in range: again after `delay` */
+    } step;
+    bool asked; /* the join under way is the user's */
+    uint32_t since;
+    uint32_t delay;
+    bool tried[SOLIS_WIFI_SAVED_MAX]; /* since this search */
+    bool lit;
+} look;
+static void start_looking(void);
+static void join_network(const char *ssid, const char *password);
 
 /* The setup hotspot. */
 static struct {
@@ -83,23 +147,57 @@ static int clamp_brightness(int percent)
     return percent < 1 ? 1 : percent > 100 ? 100 : percent;
 }
 
+int solis_settings_brightness_now(void)
+{
+    return low_power ? clamp_brightness(brightness / 2) : brightness;
+}
+
+static void apply_brightness(void)
+{
+    solis_platform_set_brightness(solis_settings_brightness_now());
+}
+
 void solis_settings_apply(void)
 {
     int32_t saved;
     brightness = solis_store_get_i32(SOLIS_SETTINGS_NS, "brightness", &saved)
                      ? clamp_brightness((int)saved)
                      : SOLIS_SETTINGS_DEFAULT_BRIGHTNESS;
-    char tz[64];
+    char tz[64], city_name[SOLIS_CITY_MAX + 1];
     time_zone = 0;
-    if (solis_store_get_str(SOLIS_SETTINGS_NS, "tz", tz, sizeof tz)) {
+    /* By its name, so that new rules in an update are followed. */
+    city = solis_store_get_str(SOLIS_SETTINGS_NS, "tz_city", city_name,
+                               sizeof city_name)
+               ? find_city(city_name)
+               : NULL;
+    if (city) {
+        time_zone = solis_time_zone_count;
+    } else if (solis_store_get_str(SOLIS_SETTINGS_NS, "tz", tz, sizeof tz)) {
         for (size_t i = 0; i < solis_time_zone_count; i++) {
             if (strcmp(solis_time_zones[i].posix, tz) == 0) {
                 time_zone = i;
             }
         }
     }
-    solis_platform_set_brightness(brightness);
-    solis_platform_set_time_zone(solis_time_zones[time_zone].posix);
+    time_zone_auto = load_flag("tz_auto", false);
+    time_auto = load_flag("time_auto", true);
+    hours_24 = load_flag("h24", true);
+    airplane = load_flag("airplane", false);
+    airplane_wifi = load_flag("air_wifi", false);
+    light = load_flag("light", false);
+    month_first = load_flag("month_first", false);
+    if (!solis_store_get_str(SOLIS_SETTINGS_NS, "action", action,
+                             sizeof action)) {
+        snprintf(action, sizeof action, "none");
+    }
+    int32_t saved_low_power;
+    low_power =
+        solis_store_get_i32(SOLIS_SETTINGS_NS, "low_power", &saved_low_power) &&
+        saved_low_power;
+    apply_brightness();
+    solis_platform_set_time_zone(city ? city->posix
+                                      : solis_time_zones[time_zone].posix);
+    solis_platform_set_time_auto(time_auto);
     int32_t saved_timeout;
     screen_timeout = SOLIS_SETTINGS_DEFAULT_SCREEN_TIMEOUT;
     if (solis_store_get_i32(SOLIS_SETTINGS_NS, "timeout", &saved_timeout)) {
@@ -116,6 +214,10 @@ void solis_settings_apply(void)
     int32_t saved_tap;
     tap_to_wake =
         !solis_store_get_i32(SOLIS_SETTINGS_NS, "tap", &saved_tap) || saved_tap;
+    int32_t saved_percentage;
+    battery_percentage =
+        solis_store_get_i32(SOLIS_SETTINGS_NS, "batt_pct", &saved_percentage) &&
+        saved_percentage;
     int32_t saved_volume, saved_mute;
     volume = solis_store_get_i32(SOLIS_SETTINGS_NS, "volume", &saved_volume)
                  ? clamp_percent((int)saved_volume)
@@ -124,15 +226,18 @@ void solis_settings_apply(void)
             saved_mute;
     apply_volume();
     int32_t on = 0;
+    load_networks();
     wifi_on = solis_platform_wifi_available() &&
               solis_store_get_i32(SOLIS_SETTINGS_NS, "wifi_on", &on) && on;
     SOLIS_LOGI(TAG, "brightness %d%%, time zone %s, volume %d%%%s, Wi-Fi %s",
-               brightness, solis_time_zones[time_zone].name, volume,
+               brightness, solis_settings_time_zone_name(), volume,
                muted ? " (muted)" : "", wifi_on ? "on" : "off");
     if (wifi_on) {
         solis_platform_wifi_enable(true);
-        rejoin_saved();
-        start_retrying();
+        start_looking();
+    }
+    if (time_zone_auto) {
+        start_finding_zone();
     }
 }
 
@@ -145,13 +250,23 @@ static void stop_watching_join(void)
     }
 }
 
-void solis_settings_stop(void)
+static void stop_wifi(void)
 {
     solis_settings_portal_stop();
     stop_watching_join();
-    if (retry.timer) {
-        lv_timer_delete(retry.timer);
-        retry.timer = NULL;
+    if (look.timer) {
+        lv_timer_delete(look.timer);
+        look.timer = NULL;
+    }
+    look.step = LOOK_NO;
+}
+
+void solis_settings_stop(void)
+{
+    stop_wifi();
+    if (zone.timer) {
+        lv_timer_delete(zone.timer);
+        zone.timer = NULL;
     }
 }
 
@@ -163,7 +278,7 @@ int solis_settings_brightness(void)
 void solis_settings_set_brightness(int percent, bool save)
 {
     brightness = clamp_brightness(percent);
-    solis_platform_set_brightness(brightness);
+    apply_brightness();
     if (save &&
         !solis_store_set_i32(SOLIS_SETTINGS_NS, "brightness", brightness)) {
         SOLIS_LOGE(TAG, "couldn't save brightness");
@@ -218,6 +333,40 @@ void solis_settings_set_tap_to_wake(bool on)
     SOLIS_LOGI(TAG, "tap to wake %s", on ? "on" : "off");
 }
 
+bool solis_settings_battery_percentage(void)
+{
+    return battery_percentage;
+}
+
+void solis_settings_set_battery_percentage(bool on)
+{
+    battery_percentage = on;
+    if (!solis_store_set_i32(SOLIS_SETTINGS_NS, "batt_pct", on)) {
+        SOLIS_LOGE(TAG, "couldn't save battery percentage");
+    }
+    SOLIS_LOGI(TAG, "battery percentage %s", on ? "on" : "off");
+}
+
+bool solis_settings_low_power(void)
+{
+    return low_power;
+}
+
+void solis_settings_set_low_power(bool on)
+{
+    low_power = on;
+    apply_brightness();
+    if (!solis_store_set_i32(SOLIS_SETTINGS_NS, "low_power", on)) {
+        SOLIS_LOGE(TAG, "couldn't save Low Power Mode");
+    }
+    SOLIS_LOGI(TAG, "Low Power Mode %s", on ? "on" : "off");
+}
+
+int solis_settings_screen_timeout_now(void)
+{
+    return low_power ? SOLIS_LOW_POWER_TIMEOUT : screen_timeout;
+}
+
 int solis_settings_volume(void)
 {
     return volume;
@@ -252,18 +401,237 @@ size_t solis_settings_time_zone(void)
     return time_zone;
 }
 
+static void apply_time_zone(const char *posix)
+{
+    solis_platform_set_time_zone(posix);
+    if (!solis_store_set_str(SOLIS_SETTINGS_NS, "tz", posix)) {
+        SOLIS_LOGE(TAG, "couldn't save the time zone");
+    }
+    SOLIS_LOGI(TAG, "time zone: %s", solis_settings_time_zone_name());
+}
+
 void solis_settings_set_time_zone(size_t index)
 {
     if (index >= solis_time_zone_count) {
         return;
     }
     time_zone = index;
-    solis_platform_set_time_zone(solis_time_zones[index].posix);
-    if (!solis_store_set_str(SOLIS_SETTINGS_NS, "tz",
-                             solis_time_zones[index].posix)) {
-        SOLIS_LOGE(TAG, "couldn't save the time zone");
+    city = NULL;
+    solis_store_erase(SOLIS_SETTINGS_NS, "tz_city");
+    apply_time_zone(solis_time_zones[index].posix);
+}
+
+const char *solis_settings_city(void)
+{
+    return city ? city->name : "";
+}
+
+bool solis_settings_set_city(const char *name)
+{
+    const solis_city_t *wanted = find_city(name);
+    if (!wanted) {
+        return false;
     }
-    SOLIS_LOGI(TAG, "time zone: %s", solis_time_zones[index].name);
+    city = wanted;
+    time_zone = solis_time_zone_count;
+    if (!solis_store_set_str(SOLIS_SETTINGS_NS, "tz_city", city->name)) {
+        SOLIS_LOGE(TAG, "couldn't save the city");
+    }
+    apply_time_zone(city->posix);
+    return true;
+}
+
+const char *solis_settings_time_zone_name(void)
+{
+    if (!city) {
+        return solis_time_zones[time_zone].name;
+    }
+    static char name[SOLIS_CITY_MAX + 1];
+    snprintf(name, sizeof name, "%s", strrchr(city->name, '/') + 1);
+    for (char *c = name; *c; c++) {
+        if (*c == '_') {
+            *c = ' ';
+        }
+    }
+    return name;
+}
+
+/* ---- finding the time zone ---- */
+
+static void ask_zone(void)
+{
+    zone.state = SOLIS_ZONE_FINDING;
+    solis_platform_time_zone_find();
+}
+
+static void zone_tick(lv_timer_t *timer)
+{
+    (void)timer;
+    if (solis_platform_wifi_state(NULL, 0) != SOLIS_WIFI_CONNECTED) {
+        zone.state = SOLIS_ZONE_NO_WIFI;
+        return;
+    }
+    if (zone.state == SOLIS_ZONE_NO_WIFI) { /* just connected */
+        zone.wait = SOLIS_ZONE_RETRY_MIN_MS;
+        ask_zone();
+        return;
+    }
+    if (zone.state != SOLIS_ZONE_FINDING) {
+        bool failed = zone.state == SOLIS_ZONE_FAILED;
+        if (lv_tick_elaps(zone.done_at) >=
+            (failed ? zone.wait : SOLIS_ZONE_AGAIN_MS)) {
+            if (failed) {
+                zone.wait = LV_MIN(zone.wait * 2, SOLIS_ZONE_RETRY_MAX_MS);
+            }
+            ask_zone();
+        }
+        return;
+    }
+    char name[SOLIS_CITY_MAX + 1];
+    solis_lookup_t outcome = solis_platform_time_zone_found(name, sizeof name);
+    if (outcome == SOLIS_LOOKUP_RUNNING) {
+        return;
+    }
+    zone.done_at = lv_tick_get();
+    zone.state = SOLIS_ZONE_FAILED;
+    if (outcome == SOLIS_LOOKUP_FOUND) {
+        /* Saved only when it changes, to spare the flash. */
+        if (strcmp(name, solis_settings_city()) == 0 ||
+            solis_settings_set_city(name)) {
+            zone.state = SOLIS_ZONE_SET;
+            zone.wait = SOLIS_ZONE_RETRY_MIN_MS;
+        } else {
+            SOLIS_LOGW(TAG, "found an unknown time zone");
+        }
+    }
+}
+
+static void start_finding_zone(void)
+{
+    zone.state = SOLIS_ZONE_NO_WIFI;
+    if (!zone.timer) {
+        zone.timer = lv_timer_create(zone_tick, 1000, NULL);
+    }
+}
+
+bool solis_settings_time_zone_auto(void)
+{
+    return time_zone_auto;
+}
+
+void solis_settings_set_time_zone_auto(bool on)
+{
+    time_zone_auto = on;
+    save_flag("tz_auto", on);
+    SOLIS_LOGI(TAG, "time zone set %s", on ? "automatically" : "by hand");
+    if (on) {
+        start_finding_zone();
+    } else if (zone.timer) {
+        lv_timer_delete(zone.timer);
+        zone.timer = NULL;
+    }
+}
+
+solis_zone_state_t solis_settings_time_zone_state(void)
+{
+    return time_zone_auto ? zone.state : SOLIS_ZONE_MANUAL;
+}
+
+bool solis_settings_time_auto(void)
+{
+    return time_auto;
+}
+
+void solis_settings_set_time_auto(bool on)
+{
+    time_auto = on;
+    save_flag("time_auto", on);
+    solis_platform_set_time_auto(on);
+    SOLIS_LOGI(TAG, "clock set %s", on ? "automatically" : "by hand");
+}
+
+bool solis_settings_24_hour(void)
+{
+    return hours_24;
+}
+
+void solis_settings_set_24_hour(bool on)
+{
+    hours_24 = on;
+    save_flag("h24", on);
+}
+
+const char *solis_settings_format_time(int hour, int minute, bool suffix,
+                                       char *out, size_t size)
+{
+    if (hours_24) {
+        snprintf(out, size, "%02d:%02d", hour, minute);
+    } else {
+        snprintf(out, size, "%d:%02d%s", hour % 12 ? hour % 12 : 12, minute,
+                 !suffix     ? ""
+                 : hour < 12 ? " AM"
+                             : " PM");
+    }
+    return out;
+}
+
+bool solis_settings_airplane(void)
+{
+    return airplane;
+}
+
+void solis_settings_set_airplane(bool on)
+{
+    if (on == airplane) {
+        return;
+    }
+    airplane = on;
+    save_flag("airplane", on);
+    SOLIS_LOGI(TAG, "airplane mode %s", on ? "on" : "off");
+    if (on) {
+        airplane_wifi = wifi_on;
+        save_flag("air_wifi", airplane_wifi);
+        if (wifi_on) {
+            solis_settings_set_wifi_enabled(false);
+        }
+    } else if (airplane_wifi && !wifi_on) {
+        solis_settings_set_wifi_enabled(true);
+    }
+}
+
+bool solis_settings_light(void)
+{
+    return light;
+}
+
+void solis_settings_set_light(bool on)
+{
+    light = on;
+    save_flag("light", on);
+}
+
+bool solis_settings_month_first(void)
+{
+    return month_first;
+}
+
+void solis_settings_set_month_first(bool on)
+{
+    month_first = on;
+    save_flag("month_first", on);
+}
+
+const char *solis_settings_action(void)
+{
+    return action;
+}
+
+void solis_settings_set_action(const char *id)
+{
+    snprintf(action, sizeof action, "%s", id);
+    if (!solis_store_set_str(SOLIS_SETTINGS_NS, "action", action)) {
+        SOLIS_LOGE(TAG, "couldn't save the action");
+    }
 }
 
 /* ---- Wi-Fi ---- */
@@ -273,52 +641,198 @@ bool solis_settings_wifi_enabled(void)
     return wifi_on;
 }
 
-bool solis_settings_wifi_saved(char *ssid, size_t size)
+static void save_networks(void)
 {
-    return solis_store_get_str(SOLIS_SETTINGS_NS, "wifi_ssid", ssid, size) &&
-           ssid[0];
-}
-
-static void rejoin_saved(void)
-{
-    char ssid[SOLIS_WIFI_SSID_MAX + 1];
-    if (solis_settings_wifi_saved(ssid, sizeof ssid)) {
-        solis_settings_wifi_join(ssid, NULL);
+    if (!solis_store_set_blob(SOLIS_SETTINGS_NS, "wifi_nets", &networks,
+                              sizeof networks)) {
+        SOLIS_LOGE(TAG, "couldn't save the networks");
     }
 }
 
-static void retry_tick(lv_timer_t *timer)
+/* Puts a network first: it's the last one used. */
+static void remember(const char *ssid, const char *password)
+{
+    if (networks.count && strcmp(networks.list[0].ssid, ssid) == 0 &&
+        strcmp(networks.list[0].password, password) == 0) {
+        return; /* as it was: spare the flash */
+    }
+    int at = 0;
+    while (at < networks.count && strcmp(networks.list[at].ssid, ssid) != 0) {
+        at++;
+    }
+    if (at == networks.count) { /* new */
+        if (networks.count < SOLIS_WIFI_SAVED_MAX) {
+            networks.count++;
+        } else {
+            at--; /* over the oldest */
+        }
+    }
+    memmove(&networks.list[1], &networks.list[0],
+            (size_t)at * sizeof networks.list[0]);
+    memset(&networks.list[0], 0, sizeof networks.list[0]);
+    snprintf(networks.list[0].ssid, sizeof networks.list[0].ssid, "%s", ssid);
+    snprintf(networks.list[0].password, sizeof networks.list[0].password, "%s",
+             password);
+    save_networks();
+}
+
+static void load_networks(void)
+{
+    size_t size = sizeof networks;
+    if (solis_store_get_blob(SOLIS_SETTINGS_NS, "wifi_nets", &networks,
+                             &size) &&
+        size == sizeof networks && networks.version == NETWORKS_VERSION &&
+        networks.count <= SOLIS_WIFI_SAVED_MAX) {
+        return;
+    }
+    memset(&networks, 0, sizeof networks);
+    networks.version = NETWORKS_VERSION;
+    /* Before there were several, the one network was two strings. */
+    char ssid[SOLIS_WIFI_SSID_MAX + 1], password[SOLIS_WIFI_PASSWORD_MAX + 1];
+    if (solis_store_get_str(SOLIS_SETTINGS_NS, "wifi_ssid", ssid,
+                            sizeof ssid) &&
+        ssid[0]) {
+        if (!solis_store_get_str(SOLIS_SETTINGS_NS, "wifi_pass", password,
+                                 sizeof password)) {
+            password[0] = '\0';
+        }
+        remember(ssid, password);
+        solis_store_erase(SOLIS_SETTINGS_NS, "wifi_ssid");
+        solis_store_erase(SOLIS_SETTINGS_NS, "wifi_pass");
+    }
+}
+
+static int find_network(const char *ssid)
+{
+    for (int i = 0; i < networks.count; i++) {
+        if (strcmp(networks.list[i].ssid, ssid) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int solis_settings_wifi_saved_count(void)
+{
+    return networks.count;
+}
+
+const char *solis_settings_wifi_saved(int i)
+{
+    return i >= 0 && i < networks.count ? networks.list[i].ssid : "";
+}
+
+bool solis_settings_wifi_is_saved(const char *ssid)
+{
+    return find_network(ssid) >= 0;
+}
+
+/* ---- looking for a saved network ---- */
+
+static void search(void)
+{
+    memset(look.tried, 0, sizeof look.tried);
+    look.step = LOOK_SCAN;
+    solis_platform_wifi_scan();
+}
+
+/* Joins the strongest one found that hasn't been tried, or waits. */
+static void join_best(void)
+{
+    static solis_wifi_network_t found[MAX_FOUND]; /* strongest first */
+    int count = solis_platform_wifi_networks(found, MAX_FOUND);
+    for (int i = 0; i < count; i++) {
+        int known = find_network(found[i].ssid);
+        /* An open network that took a saved one's name isn't that one. */
+        if (known < 0 || look.tried[known] ||
+            found[i].secure != (networks.list[known].password[0] != '\0')) {
+            continue;
+        }
+        look.tried[known] = true;
+        look.step = LOOK_JOINING;
+        look.asked = false;
+        join_network(found[i].ssid, NULL);
+        return;
+    }
+    SOLIS_LOGI(TAG, "%d networks in range, none to join", count);
+    look.step = LOOK_WAIT;
+    look.since = lv_tick_get();
+}
+
+static void look_tick(lv_timer_t *timer)
 {
     (void)timer;
-    char saved[SOLIS_WIFI_SSID_MAX + 1];
+    bool lit = solis_screen_is_on(), woke = lit && !look.lit;
+    look.lit = lit;
     solis_wifi_state_t state = solis_platform_wifi_state(NULL, 0);
     if (state == SOLIS_WIFI_CONNECTED) {
-        retry.delay = SOLIS_WIFI_RETRY_MIN_MS;
+        look.step = LOOK_NO;
+        look.asked = false;
+        look.delay = SOLIS_WIFI_RETRY_MIN_MS;
+        return;
     }
     /* The hotspot follows the station's channel, so a try would disturb the
      * phone using it. */
-    if (state != SOLIS_WIFI_FAILED || portal.running ||
-        !solis_settings_wifi_saved(saved, sizeof saved)) {
-        retry.waiting = false;
+    if (state == SOLIS_WIFI_CONNECTING || portal.running) {
         return;
     }
-    if (!retry.waiting) {
-        retry.waiting = true;
-        retry.failed_at = lv_tick_get();
-    } else if (lv_tick_elaps(retry.failed_at) >= retry.delay) {
-        retry.waiting = false;
-        retry.delay = LV_MIN(retry.delay * 2, SOLIS_WIFI_RETRY_MAX_MS);
-        rejoin_saved();
+    if (!networks.count) {
+        look.step = LOOK_NO;
+        return;
+    }
+    switch (look.step) {
+    case LOOK_NO:
+        if (state == SOLIS_WIFI_FAILED && look.asked) {
+            look.step = LOOK_HOLD;
+            look.since = lv_tick_get();
+        } else if (state == SOLIS_WIFI_FAILED) {
+            search();
+        }
+        break;
+    case LOOK_HOLD:
+        if (lv_tick_elaps(look.since) >= SOLIS_WIFI_HOLD_MS) {
+            search();
+        }
+        break;
+    case LOOK_SCAN:
+        if (!solis_platform_wifi_scanning()) {
+            join_best();
+        }
+        break;
+    case LOOK_JOINING: /* that one failed */
+        join_best();
+        break;
+    case LOOK_WAIT:
+        if (woke) {
+            look.delay = SOLIS_WIFI_RETRY_MIN_MS;
+            search();
+        } else if (lv_tick_elaps(look.since) >= look.delay) {
+            look.delay = LV_MIN(look.delay * 2, SOLIS_WIFI_RETRY_MAX_MS);
+            search();
+        }
+        break;
     }
 }
 
-static void start_retrying(void)
+/* Straight to the last network used: usually it's there. */
+static void start_looking(void)
 {
-    retry.waiting = false;
-    retry.delay = SOLIS_WIFI_RETRY_MIN_MS;
-    if (!retry.timer) {
-        retry.timer = lv_timer_create(retry_tick, 1000, NULL);
+    look.step = LOOK_NO;
+    look.asked = false;
+    look.delay = SOLIS_WIFI_RETRY_MIN_MS;
+    look.lit = solis_screen_is_on();
+    if (networks.count) {
+        join_network(networks.list[0].ssid, NULL);
     }
+    if (!look.timer) {
+        look.timer = lv_timer_create(look_tick, 250, NULL);
+    }
+}
+
+bool solis_settings_wifi_looking(void)
+{
+    return look.step == LOOK_SCAN || look.step == LOOK_JOINING ||
+           look.step == LOOK_WAIT;
 }
 
 void solis_settings_set_wifi_enabled(bool on)
@@ -329,13 +843,12 @@ void solis_settings_set_wifi_enabled(bool on)
     wifi_on = on;
     solis_store_set_i32(SOLIS_SETTINGS_NS, "wifi_on", on);
     if (!on) {
-        solis_settings_stop(); /* any join, and the hotspot */
+        stop_wifi(); /* any join, and the hotspot */
     }
     solis_platform_wifi_enable(on);
     SOLIS_LOGI(TAG, "Wi-Fi %s", on ? "on" : "off");
     if (on) {
-        rejoin_saved();
-        start_retrying();
+        start_looking();
     }
 }
 
@@ -349,12 +862,7 @@ static void watch_join(lv_timer_t *timer)
         return;
     }
     if (state == SOLIS_WIFI_CONNECTED && strcmp(ssid, pending.ssid) == 0) {
-        if (!solis_store_set_str(SOLIS_SETTINGS_NS, "wifi_ssid",
-                                 pending.ssid) ||
-            !solis_store_set_str(SOLIS_SETTINGS_NS, "wifi_pass",
-                                 pending.password)) {
-            SOLIS_LOGE(TAG, "couldn't save the network");
-        }
+        remember(pending.ssid, pending.password);
         SOLIS_LOGI(TAG, "joined and saved %s", pending.ssid);
     } else {
         SOLIS_LOGW(TAG, "couldn't join %s", pending.ssid);
@@ -363,23 +871,15 @@ static void watch_join(lv_timer_t *timer)
     stop_watching_join();
 }
 
-void solis_settings_wifi_join(const char *ssid, const char *password)
+static void join_network(const char *ssid, const char *password)
 {
-    if (!wifi_on || !ssid || !ssid[0] || strlen(ssid) > SOLIS_WIFI_SSID_MAX) {
-        return;
-    }
-    char saved[SOLIS_WIFI_SSID_MAX + 1];
     memset(&pending, 0, sizeof pending);
     snprintf(pending.ssid, sizeof pending.ssid, "%s", ssid);
-    if (password) {
-        snprintf(pending.password, sizeof pending.password, "%s", password);
-    } else if (!solis_settings_wifi_saved(saved, sizeof saved) ||
-               strcmp(saved, ssid) != 0 ||
-               !solis_store_get_str(SOLIS_SETTINGS_NS, "wifi_pass",
-                                    pending.password,
-                                    sizeof pending.password)) {
-        pending.password[0] = '\0'; /* not saved: try it as an open network */
+    int known = find_network(ssid);
+    if (!password) { /* not saved: try it as an open network */
+        password = known >= 0 ? networks.list[known].password : "";
     }
+    snprintf(pending.password, sizeof pending.password, "%s", password);
     SOLIS_LOGI(TAG, "joining %s", ssid);
     solis_platform_wifi_connect(pending.ssid, pending.password);
     if (!pending_timer) {
@@ -387,21 +887,48 @@ void solis_settings_wifi_join(const char *ssid, const char *password)
     }
 }
 
-void solis_settings_wifi_forget(void)
+void solis_settings_wifi_join(const char *ssid, const char *password)
 {
-    char saved[SOLIS_WIFI_SSID_MAX + 1], current[SOLIS_WIFI_SSID_MAX + 1] = "";
-    if (!solis_settings_wifi_saved(saved, sizeof saved)) {
+    if (!wifi_on || !ssid || !ssid[0] || strlen(ssid) > SOLIS_WIFI_SSID_MAX) {
         return;
     }
-    solis_store_erase(SOLIS_SETTINGS_NS, "wifi_ssid");
-    solis_store_erase(SOLIS_SETTINGS_NS, "wifi_pass");
+    look.step = LOOK_NO;
+    look.asked = true;
+    join_network(ssid, password);
+}
+
+void solis_settings_wifi_disconnect(void)
+{
+    look.step = LOOK_NO;
+    look.asked = false;
+    stop_watching_join();
+    solis_platform_wifi_disconnect();
+}
+
+void solis_settings_wifi_forget(const char *ssid)
+{
+    int at = find_network(ssid);
+    if (at < 0) {
+        return;
+    }
+    /* `ssid` may be in the list itself. */
+    char name[SOLIS_WIFI_SSID_MAX + 1], current[SOLIS_WIFI_SSID_MAX + 1] = "";
+    snprintf(name, sizeof name, "%s", ssid);
+    networks.count--;
+    memmove(&networks.list[at], &networks.list[at + 1],
+            (size_t)(networks.count - at) * sizeof networks.list[0]);
+    memset(&networks.list[networks.count], 0, sizeof networks.list[0]);
+    save_networks();
+    SOLIS_LOGI(TAG, "forgot %s", name);
     solis_wifi_state_t state =
         solis_platform_wifi_state(current, sizeof current);
-    if (state != SOLIS_WIFI_OFF && strcmp(current, saved) == 0) {
-        stop_watching_join();
-        solis_platform_wifi_disconnect();
+    bool leaving = state != SOLIS_WIFI_OFF && strcmp(current, name) == 0;
+    if (leaving) {
+        solis_settings_wifi_disconnect();
     }
-    SOLIS_LOGI(TAG, "forgot %s", saved);
+    if (networks.count && (leaving || solis_settings_wifi_looking())) {
+        search(); /* the order changed, too */
+    }
 }
 
 /* ---- the setup hotspot ---- */

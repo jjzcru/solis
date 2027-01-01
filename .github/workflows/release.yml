@@ -1,0 +1,83 @@
+name: '📦 Release'
+
+# Publishing a release on GitHub builds its firmware and attaches it, which is
+# what watches look for (firmware/main/update.c):
+#   solis-update.txt  the version, and the firmware's size and SHA-256
+#   solis.bin         the firmware
+# Run by hand (Actions → Release → Run workflow) to attach them to an older one.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release's tag, such as 1.2.0
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  build:
+    name: Build the firmware
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Keep in step with tests.yml and the version the board is built with.
+    container: espressif/idf:v5.5.7
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0 # git describe names the build
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24 # generates the icon fonts (tools/icons)
+      - name: Check the version
+        # The watch compares this version with its own: a tag that doesn't match
+        # would be offered again and again.
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open("solis.json"))["version"])')
+          if [ "$version" != "$TAG" ]; then
+            echo "::error::The tag is $TAG but solis.json says $version."
+            exit 1
+          fi
+      - name: Build
+        shell: bash
+        working-directory: firmware
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          . "$IDF_PATH/export.sh"
+          idf.py build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware
+          path: firmware/build/solis.bin
+
+  attach:
+    name: Attach it to the release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: firmware
+      - name: Attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The watch shows the first line of the release's text.
+          notes=$(gh release view "$TAG" --json body --jq .body | tr -d '\r' | grep -m1 -E '[[:alnum:]]' | sed -E 's/^[#*> -]+//' || true)
+          python3 tools/update/manifest.py solis.bin --version "$TAG" --notes "$notes" > solis-update.txt
+          cat solis-update.txt
+          # The firmware first: the text announces it.
+          gh release upload "$TAG" solis.bin --clobber
+          gh release upload "$TAG" solis-update.txt --clobber

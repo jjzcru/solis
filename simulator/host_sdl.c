@@ -21,6 +21,7 @@ sim_keys_t sim_host_keys(void)
         .spin_right = keys[SDL_SCANCODE_E],
         .jolt = keys[SDL_SCANCODE_SPACE],
         .arm_down = keys[SDL_SCANCODE_R],
+        .cable = keys[SDL_SCANCODE_C],
     };
 }
 

@@ -66,7 +66,26 @@ const char *solis_platform_version(void)
  * It's on LVGL's system layer, so it stays put when screens change. */
 static lv_obj_t *dimmer;
 
+static bool powered_off;
+
+void solis_platform_power_off(void)
+{
+    powered_off = true;
+    SOLIS_LOGI("sim", "power off");
+}
+
+bool sim_powered_off(void)
+{
+    return powered_off;
+}
+
 static bool screen_is_on = true;
+static int brightness_now;
+
+int sim_brightness(void)
+{
+    return brightness_now;
+}
 
 void solis_platform_set_screen_on(bool on)
 {
@@ -81,6 +100,7 @@ bool sim_screen_on(void)
 
 void solis_platform_set_brightness(int percent)
 {
+    brightness_now = percent;
     if (!lv_is_initialized()) {
         return;
     }
@@ -305,19 +325,27 @@ void solis_platform_set_volume(int percent)
     volume_percent = percent < 0 ? 0 : percent > 100 ? 100 : percent;
 }
 
+static solis_sound_t last_sound;
+
 void solis_platform_play(solis_sound_t sound)
 {
-    (void)sound;
     sounds_played++;
+    last_sound = sound;
     /* Tests have no window and no audio: count the sound, play nothing. */
     if (volume_percent == 0 || !sim_host_has_speakers()) {
         return;
     }
-    static int16_t samples[SOLIS_CHIME_SAMPLES];
-    for (int i = 0; i < SOLIS_CHIME_SAMPLES; i++) {
-        samples[i] = (int16_t)(solis_chime_sample(i) * volume_percent / 100);
+    static int16_t samples[SOLIS_CHIME_MAX_SAMPLES];
+    const int count = solis_chime_samples(sound);
+    for (int i = 0; i < count; i++) {
+        samples[i] = (int16_t)(solis_chime_sample(sound, i) * volume_percent / 100);
     }
-    sim_host_play(samples, SOLIS_CHIME_SAMPLES, SOLIS_CHIME_RATE);
+    sim_host_play(samples, (size_t)count, SOLIS_CHIME_RATE);
+}
+
+solis_sound_t sim_last_sound(void)
+{
+    return last_sound;
 }
 
 int sim_sounds_played(void)
@@ -336,10 +364,11 @@ int sim_volume(void)
  * refuse every password. A scan takes 1.2 s and a join 1 s, measured on LVGL's
  * clock, so tests drive them by running timers. */
 
-static const struct {
+static struct {
     const char *ssid;
     int rssi;
     const char *password; /* "" open, NULL never accepts */
+    bool gone, refuses;
 } sim_networks[] = {
     {"Solis Home", -48, "solis1234"},
     {"Cafe Libre", -63, ""},
@@ -360,13 +389,67 @@ static struct {
 
 static bool routers_on = true;
 
-void sim_wifi_routers(bool on)
+static bool in_range(const char *ssid)
 {
-    routers_on = on;
-    if (!on && wifi.state == SOLIS_WIFI_CONNECTED) {
+    for (int i = 0; i < SIM_NETWORK_COUNT; i++) {
+        if (strcmp(sim_networks[i].ssid, ssid) == 0) {
+            return routers_on && !sim_networks[i].gone;
+        }
+    }
+    return false;
+}
+
+static void check_range(void)
+{
+    if (wifi.state == SOLIS_WIFI_CONNECTED && !in_range(wifi.ssid)) {
         /* As on the board: it tries to rejoin, then gives up. */
         wifi.state = SOLIS_WIFI_CONNECTING;
         wifi.join_started = lv_tick_get();
+    }
+}
+
+void sim_wifi_routers(bool on)
+{
+    routers_on = on;
+    check_range();
+}
+
+void sim_wifi_network(const char *ssid, bool there)
+{
+    for (int i = 0; i < SIM_NETWORK_COUNT; i++) {
+        if (strcmp(sim_networks[i].ssid, ssid) == 0) {
+            sim_networks[i].gone = !there;
+        }
+    }
+    check_range();
+}
+
+void sim_wifi_refuse(const char *ssid, bool refuse)
+{
+    for (int i = 0; i < SIM_NETWORK_COUNT; i++) {
+        if (strcmp(sim_networks[i].ssid, ssid) == 0) {
+            sim_networks[i].refuses = refuse;
+        }
+    }
+}
+
+/* `name` is kept, not copied. */
+void sim_wifi_rename(const char *ssid, const char *name)
+{
+    for (int i = 0; i < SIM_NETWORK_COUNT; i++) {
+        if (strcmp(sim_networks[i].ssid, ssid) == 0) {
+            sim_networks[i].ssid = name;
+            return;
+        }
+    }
+}
+
+void sim_wifi_signal(const char *ssid, int rssi)
+{
+    for (int i = 0; i < SIM_NETWORK_COUNT; i++) {
+        if (strcmp(sim_networks[i].ssid, ssid) == 0) {
+            sim_networks[i].rssi = rssi;
+        }
     }
 }
 
@@ -394,8 +477,9 @@ static void wifi_update(void)
     }
     if (wifi.state == SOLIS_WIFI_CONNECTING &&
         lv_tick_elaps(wifi.join_started) >= JOIN_MS) {
-        wifi.state = wifi.join_ok && routers_on ? SOLIS_WIFI_CONNECTED
-                                                : SOLIS_WIFI_FAILED;
+        wifi.state = wifi.join_ok && in_range(wifi.ssid)
+                         ? SOLIS_WIFI_CONNECTED
+                         : SOLIS_WIFI_FAILED;
     }
 }
 
@@ -434,11 +518,23 @@ int solis_platform_wifi_networks(solis_wifi_network_t *out, int max)
         return 0;
     }
     int n = 0;
-    for (int i = 0; i < SIM_NETWORK_COUNT && n < max; i++, n++) {
+    for (int i = 0; i < SIM_NETWORK_COUNT && n < max; i++) {
+        if (!in_range(sim_networks[i].ssid)) {
+            continue;
+        }
         snprintf(out[n].ssid, sizeof out[n].ssid, "%s", sim_networks[i].ssid);
         out[n].rssi = sim_networks[i].rssi;
         out[n].secure =
             !sim_networks[i].password || sim_networks[i].password[0];
+        n++;
+    }
+    /* Strongest first. */
+    for (int i = 1; i < n; i++) {
+        for (int k = i; k > 0 && out[k].rssi > out[k - 1].rssi; k--) {
+            solis_wifi_network_t other = out[k];
+            out[k] = out[k - 1];
+            out[k - 1] = other;
+        }
     }
     return n;
 }
@@ -452,11 +548,12 @@ void solis_platform_wifi_connect(const char *ssid, const char *password)
     wifi.join_ok = false;
     for (int i = 0; i < SIM_NETWORK_COUNT; i++) {
         if (strcmp(sim_networks[i].ssid, ssid) == 0 &&
-            sim_networks[i].password) {
+            sim_networks[i].password && !sim_networks[i].refuses) {
             wifi.join_ok =
                 strcmp(sim_networks[i].password, password ? password : "") == 0;
         }
     }
+    wifi.scanning = false;
     wifi.state = SOLIS_WIFI_CONNECTING;
     wifi.join_started = lv_tick_get();
 }
@@ -488,19 +585,151 @@ void solis_platform_network(solis_network_info_t *out)
         snprintf(out->ipv4, sizeof out->ipv4, "192.168.100.142");
         snprintf(out->ipv6, sizeof out->ipv6,
                  "2001:db8:85a3:8d3:1319:8a2e:3a70:7348");
+        out->rssi = network_rssi(wifi.ssid);
+    }
+}
+
+bool solis_platform_storage(solis_storage_t *out)
+{
+    *out = (solis_storage_t){.firmware = 1792, .firmware_max = 8128,
+                             .saved = 4, .saved_max = 24,
+                             .updates = 8128, .files = 16384,
+                             .total = 32768};
+    return true;
+}
+
+/* ---- battery: the C key plugs the charger in and out ----
+ *
+ * While plugged in it gains 1% every 2 s, up to full. */
+
+#define CHARGE_STEP_MS 2000
+
+static struct {
+    int percent;
+    bool plugged, charging;
+    bool key_was_down;
+    uint32_t stepped_at;
+} battery = {.percent = 80};
+
+static int64_t clock_ahead;
+static bool clock_set = true;
+
+void sim_battery(int percent, bool plugged, bool charging)
+{
+    battery.percent = percent;
+    battery.plugged = plugged;
+    battery.charging = charging;
+    battery.stepped_at = lv_tick_get();
+}
+
+void sim_clock(int64_t ahead_s, bool set)
+{
+    clock_ahead = ahead_s;
+    clock_set = set;
+}
+
+bool solis_platform_clock(int64_t *epoch)
+{
+    *epoch = time(NULL) + clock_ahead;
+    return clock_set;
+}
+
+void solis_platform_set_clock(int64_t epoch)
+{
+    clock_ahead = epoch - time(NULL);
+    clock_set = true;
+}
+
+static bool time_auto_now;
+
+void solis_platform_set_time_auto(bool on)
+{
+    time_auto_now = on;
+}
+
+bool sim_time_auto(void)
+{
+    return time_auto_now;
+}
+
+/* Looking up the time zone: a second, and no server. */
+static struct {
+    bool overridden, asked;
+    const char *city;
+    uint32_t asked_at;
+    int count;
+} zone;
+
+void sim_time_zone(const char *city)
+{
+    zone.overridden = true;
+    zone.city = city;
+}
+
+int sim_time_zone_lookups(void)
+{
+    return zone.count;
+}
+
+void solis_platform_time_zone_find(void)
+{
+    zone.asked = true;
+    zone.asked_at = lv_tick_get();
+    zone.count++;
+}
+
+solis_lookup_t solis_platform_time_zone_found(char *city, size_t size)
+{
+    city[0] = '\0';
+    if (!zone.asked) {
+        return SOLIS_LOOKUP_NONE;
+    }
+    if (lv_tick_elaps(zone.asked_at) < 1000) {
+        return SOLIS_LOOKUP_RUNNING;
+    }
+    if (zone.overridden) {
+        snprintf(city, size, "%s", zone.city ? zone.city : "");
+        return zone.city ? SOLIS_LOOKUP_FOUND : SOLIS_LOOKUP_FAILED;
+    }
+    char path[256];
+    ssize_t n = readlink("/etc/localtime", path, sizeof path - 1);
+    path[n > 0 ? n : 0] = '\0';
+    const char *name = strstr(path, "zoneinfo/");
+    if (!name) {
+        return SOLIS_LOOKUP_FAILED;
+    }
+    snprintf(city, size, "%s", name + strlen("zoneinfo/"));
+    return SOLIS_LOOKUP_FOUND;
+}
+
+void sim_battery_poll(void)
+{
+    bool down = sim_host_keys().cable;
+    if (down && !battery.key_was_down) {
+        sim_battery(battery.percent, !battery.plugged,
+                    !battery.plugged && battery.percent < 100);
+        SOLIS_LOGI("sim", "charger %s", battery.plugged ? "in" : "out");
+    }
+    battery.key_was_down = down;
+    if (battery.charging &&
+        lv_tick_elaps(battery.stepped_at) >= CHARGE_STEP_MS) {
+        battery.stepped_at = lv_tick_get();
+        battery.charging = ++battery.percent < 100;
     }
 }
 
 void solis_platform_status(solis_status_t *out)
 {
-    time_t now = time(NULL);
+    int64_t epoch;
+    out->time_valid = solis_platform_clock(&epoch);
+    time_t now = (time_t)epoch;
     struct tm local;
     localtime_r(&now, &local);
-    out->time_valid = true;
     out->hour = local.tm_hour;
     out->minute = local.tm_min;
-    out->battery_percent = 80;
-    out->charging = false;
+    out->battery_percent = battery.percent;
+    out->charging = battery.charging;
+    out->plugged = battery.plugged;
     char ssid[SOLIS_WIFI_SSID_MAX + 1];
     solis_wifi_state_t state = solis_platform_wifi_state(ssid, sizeof ssid);
     out->wifi_level = state == SOLIS_WIFI_OFF         ? -1
@@ -598,4 +827,99 @@ bool solis_platform_motion(solis_motion_t *out)
     }
     was_jolting = keys.jolt;
     return true;
+}
+
+/* ---- updates: pretend ones ----
+ *
+ * A check takes 1.5 s and an installation 5 s, on LVGL's clock. */
+
+static struct {
+    solis_update_t now;
+    solis_update_info_t offered;
+    bool offers, from_mac, fails;
+    uint32_t since;
+    int checks, kept, restarts;
+} updates;
+
+void sim_update(const char *version, bool from_mac)
+{
+    updates.offers = version != NULL;
+    updates.from_mac = from_mac;
+    updates.offered = (solis_update_info_t){.size = 1900000,
+                                            .notes = "Pretend news."};
+    snprintf(updates.offered.version, sizeof updates.offered.version, "%s",
+             version ? version : "");
+}
+
+void sim_update_fails(bool fails)
+{
+    updates.fails = fails;
+}
+
+int sim_update_checks(void)
+{
+    return updates.checks;
+}
+
+int sim_update_kept(void)
+{
+    return updates.kept;
+}
+
+int sim_restarts(void)
+{
+    return updates.restarts;
+}
+
+void solis_platform_update_check(const char *version)
+{
+    updates.checks++;
+    updates.now = (solis_update_t){.state = SOLIS_UPDATE_CHECKING};
+    updates.since = lv_tick_get();
+    if (updates.offers && !updates.from_mac &&
+        !solis_update_is_newer(updates.offered.version, version)) {
+        updates.offers = false;
+    }
+}
+
+void solis_platform_update_install(void)
+{
+    updates.now.state = SOLIS_UPDATE_INSTALLING;
+    updates.now.percent = 0;
+    updates.since = lv_tick_get();
+}
+
+void solis_platform_update(solis_update_t *out)
+{
+    uint32_t elapsed = lv_tick_elaps(updates.since);
+    if (updates.now.state == SOLIS_UPDATE_CHECKING && elapsed >= 1500) {
+        updates.now.state = updates.fails    ? SOLIS_UPDATE_CHECK_FAILED
+                            : updates.offers ? SOLIS_UPDATE_AVAILABLE
+                                             : SOLIS_UPDATE_CURRENT;
+        if (updates.now.state == SOLIS_UPDATE_AVAILABLE) {
+            updates.now.info = updates.offered;
+            updates.now.from_mac = updates.from_mac;
+        }
+    } else if (updates.now.state == SOLIS_UPDATE_INSTALLING) {
+        updates.now.percent = (int)(elapsed >= 5000 ? 100 : elapsed / 50);
+        if (updates.fails && elapsed >= 2500) {
+            updates.now.state = SOLIS_UPDATE_INSTALL_FAILED;
+        } else if (elapsed >= 5000) {
+            updates.now.state = SOLIS_UPDATE_INSTALLED;
+        }
+    }
+    *out = updates.now;
+}
+
+void solis_platform_update_keep(void)
+{
+    updates.kept++;
+}
+
+/* Nothing restarts: it's as if the new version had just started. */
+void solis_platform_restart(void)
+{
+    updates.restarts++;
+    updates.now = (solis_update_t){0};
+    updates.offers = false;
 }

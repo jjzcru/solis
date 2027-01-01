@@ -4,8 +4,8 @@
 
 typedef struct {
     bool battery_present;
-    int percent; /* 0..100, or -1 without a battery or a reading */
-    bool charging;
+    int percent;   /* 0..100, or -1 without a battery or a reading */
+    bool charging; /* only ever true while usb_powered */
     bool usb_powered;
 } power_state_t;
 
@@ -19,3 +19,7 @@ bool power_watch_button(void (*callback)(bool long_press));
 
 /* Reads the current state. False if the chip didn't answer. */
 bool power_read(power_state_t *out);
+
+/* Turns every supply off, the processor's included. PWR turns the board on
+ * again. Returns only if it couldn't, or in the moment before the power goes. */
+void power_off(void);

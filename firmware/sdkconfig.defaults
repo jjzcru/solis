@@ -35,3 +35,11 @@ CONFIG_LV_USE_QRCODE=y
 
 # A global IPv6 address, when the router announces one (Settings -> My device).
 CONFIG_LWIP_IPV6_AUTOCONFIG=y
+
+# Lets the processor slow down while it has nothing to do. main.c allows it only
+# with the screen off; on, it stays at full speed.
+CONFIG_PM_ENABLE=y
+
+# After an update over Wi-Fi, go back to the version before if the new one doesn't
+# get going (firmware/main/update.c).
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y

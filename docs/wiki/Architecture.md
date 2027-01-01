@@ -24,15 +24,20 @@ The rule that keeps this working: **nothing in `ui/` includes ESP-IDF, SDL or OS
 | Function | Board (`firmware/main/`) | Simulator (`simulator/`) |
 | --- | --- | --- |
 | `solis_platform_name()` | `"ESP32-S3"` | `"simulator"` |
-| `solis_platform_status()` | Local time (invalid until something sets the clock); battery level and charging from the AXP2101, read at most every 2 s; Wi-Fi signal bars from the joined network (hidden when Wi-Fi is off) | The Mac's clock, 80% battery, full Wi-Fi |
+| `solis_platform_status()` | Local time (invalid until something sets the clock); battery level, charging and USB power from the AXP2101, read at most every 2 s; Wi-Fi signal bars from the joined network (hidden when Wi-Fi is off) | The Mac's clock; a battery that starts at 80%, with the **C** key plugging the charger in and out (tests call `sim_battery`); full Wi-Fi |
+| `solis_platform_clock()` | Seconds since 1970, once SNTP or the user has set the clock | The Mac's clock (tests move it with `sim_clock`) |
 | `solis_platform_version()` | `esp_app_get_description()->version` (`git describe` at build time) | `git describe` when CMake configured |
 | `solis_platform_network()` | The station's MAC, and its IPv4 and IPv6 addresses from `esp_netif` | Made-up addresses |
 | `solis_platform_set_brightness()` | `bsp_display_brightness_set` (the panel's own brightness) | A black layer over the window |
-| `solis_platform_set_screen_on()` | The panel's brightness to 0 and back (the BSP keeps the panel handle private, so no panel sleep yet) | Nothing: the UI draws the black itself |
+| `solis_platform_set_screen_on()` | The panel's brightness to 0 and back (the BSP keeps the panel handle private, so no panel sleep yet); off, a slower processor and Wi-Fi that listens less often. See [Battery and Power](Battery-and-Power.md#with-the-screen-off) | Nothing: the UI draws the black itself |
+| `solis_platform_power_off()` | The AXP2101 turns every supply off | Closes the window (tests check `sim_powered_off`) |
 | `solis_platform_set_time_zone()` | `setenv("TZ")` + `tzset()` | The same |
+| `solis_platform_set_time_auto()`, `_set_clock()` | SNTP started or stopped (`wifi.c`); `settimeofday` | Remembered for the tests (`sim_time_auto`); an offset from the Mac's clock |
+| `solis_platform_time_zone_find()`, `_found()` | One HTTPS request to ipinfo.io on its own task (`zone.c`); the UI polls for the outcome. See [Date and Time](Date-and-Time.md) | The Mac's own time zone after a second, with no request (tests choose it with `sim_time_zone`) |
 | `solis_platform_wifi_*()` | ESP-IDF Wi-Fi as a station; events update state under a lock and the UI polls it, so no Wi-Fi callback runs on the UI's task. Once joined, SNTP sets the clock | Four pretend networks: "Solis Home" (password `solis1234`), "Cafe Libre" (open), two that refuse every password; scans and joins take about a second |
 | `solis_platform_portal_*()` | The setup hotspot (`firmware/main/portal.c`): AP+STA, a WPA2 network named `Solis-` + the end of its MAC with a random password, DHCP option 114, a DNS server that answers every name with the watch (`dns_server.c`, from ESP-IDF's captive portal example), and `esp_http_server` | The same page on `http://localhost:8080`, served from the settings timer (no thread); tests call `sim_portal_request` |
 | `solis_platform_sound_available()`, `_set_volume()`, `_play()` | The ES8311 codec through the BSP; a sound task opens the codec per sound, so the amplifier is off between sounds | The Mac's speakers through SDL (tests count sounds instead) |
+| `solis_platform_storage()` | The running image's length, `nvs_get_stats` and the flash chip's size | Made-up sizes |
 | `solis_platform_memory()` | `heap_caps_get_free_size` / `_total_size` | `false`: the Mac's memory says nothing about the board's |
 | `solis_platform_motion()` | The QMI8658 accelerometer and gyroscope, in screen axes. See [Motion and Buttons](Motion-and-Buttons.md) | A pretend watch tilted and spun with the keyboard |
 | `solis_store_*()` | NVS (`store.c`). See [Storage](Storage.md) | A table saved to `<build>/solis-store.txt` (`store.c`) |
@@ -66,7 +71,7 @@ endif()
 | `firmware/build/solis.bin` | `tools/dev/fw.sh build` (`idf.py build`) | ESP-IDF, FreeRTOS, the BSP, LVGL, `ui/` as a component, `firmware/main/` | Flashing the board |
 | `build/simulator/solis_sim` | `tools/dev/sim.sh build` (CMake at the root) | LVGL + SDL, `ui/`, the simulator's platform | Running the UI in a window |
 | `build/simulator/solis_sim_hot` + `…/ui/libsolis_ui_hot.so` | same | The executable holds LVGL, SDL and the platform; the library only `ui/` | [Hot Reload](Hot-Reload.md) |
-| `build/simulator/test_ui`, `test_face`, `test_store` | same | See [Testing](Testing.md) | `ctest` |
+| `build/simulator/test_ui`, `test_face`, `test_store`, `test_update`, `test_rtc` | same | See [Testing](Testing.md) | `ctest` |
 
 The root `CMakeLists.txt` only does `add_subdirectory(simulator)`, which does `add_subdirectory(../ui ui)`. `simulator/` is also a complete CMake project on its own (`cd simulator && cmake -B build`). The firmware reaches `ui/` through `EXTRA_COMPONENT_DIRS "../ui"`, and gets LVGL from `ui/idf_component.yml` (9.5.0, the same tag the simulator fetches).
 

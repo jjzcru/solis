@@ -29,6 +29,11 @@ FetchContent_Declare(lvgl
     GIT_TAG v9.5.0
     GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(lvgl)
+# LVGL's roller shifts negative numbers left, which the sanitizer build would stop
+# at. Every compiler used here does what LVGL expects, so that one check is off
+# for that one file.
+set_source_files_properties("${lvgl_SOURCE_DIR}/src/widgets/roller/lv_roller.c"
+    TARGET_DIRECTORY lvgl PROPERTIES COMPILE_OPTIONS "-fno-sanitize=shift-base")
 if(SOLIS_SIM_WINDOW)
     target_link_libraries(lvgl PUBLIC SDL2::SDL2)
     target_compile_definitions(lvgl PUBLIC SOLIS_SIM_WINDOW) # for lv_conf.h
@@ -68,7 +73,9 @@ if(SOLIS_SIM_WINDOW)
     # solis_sim with hot reload: loads ui/ from solis_ui_hot and reloads it whenever
     # it's rebuilt, without closing the window. It links all of LVGL (not only what
     # it uses itself), because the UI library may use any of it.
-    add_executable(solis_sim_hot main.c host_sdl.c ${SOLIS_SIM_PLATFORM})
+    # platform.c compares versions, and the UI isn't there to link to.
+    add_executable(solis_sim_hot main.c host_sdl.c ${SOLIS_SIM_PLATFORM}
+        ../ui/updates/solis_update_info.c)
     target_compile_definitions(solis_sim_hot PRIVATE SOLIS_HOT SOLIS_SIM_STORE="${SOLIS_SIM_STORE}"
         SOLIS_UI_HOT_PATH="$<TARGET_FILE:solis_ui_hot>")
     target_include_directories(solis_sim_hot PRIVATE $<TARGET_PROPERTY:solis_ui,INTERFACE_INCLUDE_DIRECTORIES>)
@@ -92,3 +99,12 @@ add_test(NAME face COMMAND test_face)
 add_executable(test_store test_store.c store.c)
 target_include_directories(test_store PRIVATE $<TARGET_PROPERTY:solis_ui,INTERFACE_INCLUDE_DIRECTORIES>)
 add_test(NAME store COMMAND test_store)
+
+# The text that describes an update, as the watch reads it, and comparing versions.
+add_executable(test_update test_update.c)
+target_link_libraries(test_update PRIVATE solis_ui)
+add_test(NAME update COMMAND test_update)
+
+# The clock chip's date conversion: firmware code with nothing of the board in it.
+add_executable(test_rtc test_rtc.c ../firmware/main/rtc_time.c)
+add_test(NAME rtc COMMAND test_rtc)

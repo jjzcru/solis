@@ -1,11 +1,18 @@
 #include <stdarg.h>
 #include <stdio.h>
+#include <sys/time.h>
 #include <time.h>
 
 #include "bsp/esp-bsp.h"
+#include "esp_flash.h"
+#include "esp_image_format.h"
+#include "esp_ota_ops.h"
+#include "esp_partition.h"
+#include "nvs.h"
 #include "esp_err.h"
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
+#include "esp_pm.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
@@ -14,8 +21,10 @@
 #include "qmi8658.h"
 
 #include "esp_timer.h"
+#include "clock_chip.h"
 #include "power.h"
 #include "sound.h"
+#include "update.h"
 #include "wifi.h"
 #include "solis_log.h"
 #include "solis_platform.h"
@@ -71,10 +80,52 @@ void solis_platform_set_brightness(int percent)
     }
 }
 
+/* Saving power with the screen off. Held, this lock keeps the processor at full
+ * speed; released, ESP-IDF drops it to SLOW_MHZ whenever nothing is running, and
+ * back for work (Wi-Fi, a button). The chip never sleeps: that would stop the
+ * touch panel and the buttons waking it as they're read today. */
+#define FULL_MHZ CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ
+#define SLOW_MHZ 40 /* the crystal's own speed: the lowest with Wi-Fi on */
+static esp_pm_lock_handle_t full_speed;
+
+static void power_saving_init(void)
+{
+    const esp_pm_config_t config = {.max_freq_mhz = FULL_MHZ,
+                                    .min_freq_mhz = SLOW_MHZ,
+                                    .light_sleep_enable = false};
+    /* The lock first: there must be no moment at the slow speed in between. */
+    esp_err_t err =
+        esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "screen", &full_speed);
+    if (err == ESP_OK) {
+        err = esp_pm_lock_acquire(full_speed);
+    }
+    if (err == ESP_OK) {
+        err = esp_pm_configure(&config);
+    }
+    if (err != ESP_OK) {
+        ESP_LOGW("solis", "no power saving: %s", esp_err_to_name(err));
+    }
+}
+
 void solis_platform_set_screen_on(bool on)
 {
+    if (on == screen_on) {
+        return; /* the lock counts: each release must match an acquire */
+    }
     screen_on = on;
+    if (on && full_speed) {
+        esp_pm_lock_acquire(full_speed);
+    }
     bsp_display_brightness_set(on ? brightness_percent : 0);
+    wifi_listen_less(!on);
+    if (!on && full_speed) {
+        esp_pm_lock_release(full_speed);
+    }
+}
+
+void solis_platform_power_off(void)
+{
+    power_off();
 }
 
 void solis_platform_set_time_zone(const char *posix_tz)
@@ -83,22 +134,42 @@ void solis_platform_set_time_zone(const char *posix_tz)
     tzset();
 }
 
+void solis_platform_set_time_auto(bool on)
+{
+    wifi_set_time_auto(on);
+}
+
+void solis_platform_set_clock(int64_t epoch)
+{
+    const struct timeval now = {.tv_sec = (time_t)epoch};
+    settimeofday(&now, NULL);
+    clock_chip_save();
+}
+
+bool solis_platform_clock(int64_t *epoch)
+{
+    /* It starts at 1970, until the clock chip (clock_chip.c; not every board has
+     * one), SNTP (wifi.c) or the user sets it. */
+    *epoch = time(NULL);
+    return *epoch >= 1735689600; /* 2025-01-01 */
+}
+
 void solis_platform_status(solis_status_t *out)
 {
     time_t now = time(NULL);
     struct tm local;
     localtime_r(&now, &local);
-    /* Nothing sets the clock yet (no RTC driver or SNTP), so it starts at 1970. */
-    out->time_valid = local.tm_year + 1900 >= 2025;
+    int64_t epoch;
+    out->time_valid = solis_platform_clock(&epoch);
     out->hour = local.tm_hour;
     out->minute = local.tm_min;
-    /* The AXP2101, read at most every 2 s: the status bar asks often, and each
+    /* The AXP2101, read at most twice a second: the status bar asks often, and each
      * read is three I2C transfers on the bus the touch panel shares. */
     static power_state_t power = {.percent = -1};
     static bool read_once;
     static int64_t read_at_us;
     int64_t now_us = esp_timer_get_time();
-    if (!read_once || now_us - read_at_us >= 2000000) {
+    if (!read_once || now_us - read_at_us >= 500000) {
         read_once = true;
         read_at_us = now_us;
         if (!power_read(&power)) {
@@ -107,7 +178,43 @@ void solis_platform_status(solis_status_t *out)
     }
     out->battery_percent = power.percent;
     out->charging = power.charging;
+    out->plugged = power.usb_powered;
     out->wifi_level = wifi_signal_bars();
+}
+
+bool solis_platform_storage(solis_storage_t *out)
+{
+    *out = (solis_storage_t){0};
+    const esp_partition_t *app = esp_ota_get_running_partition();
+    uint32_t flash;
+    if (!app || esp_flash_get_size(NULL, &flash) != ESP_OK) {
+        return false;
+    }
+    /* Its length doesn't change while it runs, and reading it goes through the
+     * whole image's headers. */
+    static uint32_t image;
+    if (!image) {
+        const esp_partition_pos_t at = {.offset = app->address,
+                                        .size = app->size};
+        esp_image_metadata_t info;
+        if (esp_image_get_metadata(&at, &info) == ESP_OK) {
+            image = info.image_len;
+        }
+    }
+    out->firmware = image / 1024;
+    out->firmware_max = app->size / 1024;
+    out->total = flash / 1024;
+    const esp_partition_t *other = esp_ota_get_next_update_partition(NULL);
+    out->updates = other && other != app ? other->size / 1024 : 0;
+    const esp_partition_t *files = esp_partition_find_first(
+        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "files");
+    out->files = files ? files->size / 1024 : 0;
+    nvs_stats_t nvs;
+    if (nvs_get_stats(NULL, &nvs) == ESP_OK) { /* entries of 32 bytes */
+        out->saved = (nvs.used_entries * 32 + 1023) / 1024;
+        out->saved_max = nvs.total_entries * 32 / 1024;
+    }
+    return true;
 }
 
 bool solis_platform_memory(uint32_t *free_kb, uint32_t *total_kb)
@@ -279,7 +386,9 @@ static void buttons_init(void)
 
 void app_main(void)
 {
+    power_saving_init();
     store_init(); /* before the UI: apps load their saved state when they open */
+    update_init();
 
     if (!bsp_display_start()) {
         ESP_LOGE("solis", "display failed to start");
@@ -289,6 +398,7 @@ void app_main(void)
     sound_init();
     wifi_init(); /* off until the saved settings, applied by solis_ui_init, turn it on */
     power_init(); /* the I2C bus exists now (the BSP made it for touch); before the UI reads the battery */
+    clock_chip_init(); /* before the UI shows the time */
 
     /* LVGL runs in its own task, so take its lock before touching the UI.
      * Despite the header comment, this returns ESP_OK rather than true. */

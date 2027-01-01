@@ -1,4 +1,11 @@
-# Name,   Type, SubType, Offset,  Size
-nvs,      data, nvs,     0x9000,  0x6000
-phy_init, data, phy,     0xf000,  0x1000
-factory,  app,  factory, 0x10000, 8M
+# Name,   Type, SubType, Offset,    Size
+# Two places for Solis: an update is written to the one not running. Everything
+# the chip starts from is in the first 16 MB, which every flash command reaches.
+# nvs stays where it always was, so the settings survive a change of this table.
+nvs,      data, nvs,     0x9000,    0x6000
+phy_init, data, phy,     0xf000,    0x1000
+otadata,  data, ota,     0x10000,   0x2000
+ota_0,    app,  ota_0,   0x20000,   0x7F0000
+ota_1,    app,  ota_1,   0x810000,  0x7F0000
+# Set aside for files; nothing uses it yet.
+files,    data, spiffs,  0x1000000, 0x1000000

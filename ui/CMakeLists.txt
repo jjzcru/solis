@@ -6,9 +6,27 @@ set(SOLIS_UI_SRCS
     launcher/launcher_recents.c
     launcher/launcher_gesture.c
     settings/solis_settings.c
+    settings/solis_cities.c
+    battery/solis_battery.c
+    battery/solis_battery_alert.c
+    battery/solis_battery_charging.c
+    updates/solis_updates.c
+    updates/solis_update_info.c
     screen/solis_screen.c
+    screen/solis_power_off.c
+    screen/solis_action.c
     apps/apps.c
     apps/settings/settings_app.c
+    apps/settings/settings_ui.c
+    apps/settings/page_home.c
+    apps/settings/page_wifi.c
+    apps/settings/page_wifi_setup.c
+    apps/settings/page_battery.c
+    apps/settings/page_display.c
+    apps/settings/page_sound.c
+    apps/settings/page_general.c
+    apps/settings/page_update.c
+    apps/settings/page_date_time.c
     apps/face/face.c
     apps/face/face_model.c
     apps/counter/counter.c
@@ -21,14 +39,14 @@ set(SOLIS_UI_SRCS
 # 21 is for the lock beside a 24 px Wi-Fi icon: Phosphor's lock is taller in its
 # box (864 of 1024 units against the Wi-Fi fan's 768), so 21 px makes them the
 # same height (about 18 px).
-set(SOLIS_ICON_SIZES 16 21 24 32 48)
+set(SOLIS_ICON_SIZES 12 16 21 24 32 48)
 include("${CMAKE_CURRENT_LIST_DIR}/../tools/icons/icons.cmake")
 
-# The version in solis.json, shown in Settings -> My device. Not in ESP-IDF's
+# The version in solis.json, shown in Settings and compared with an update's. Not in ESP-IDF's
 # first pass over this file, in script mode, where properties can't be set.
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     include("${CMAKE_CURRENT_LIST_DIR}/../tools/version.cmake")
-    set_source_files_properties(apps/settings/settings_app.c PROPERTIES COMPILE_DEFINITIONS "SOLIS_VERSION=\"${SOLIS_VERSION}\"")
+    set_source_files_properties(updates/solis_updates.c PROPERTIES COMPILE_DEFINITIONS "SOLIS_VERSION=\"${SOLIS_VERSION}\"")
 endif()
 
 if(ESP_PLATFORM)

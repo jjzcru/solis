@@ -21,7 +21,7 @@ static esp_codec_dev_handle_t speaker;
 static QueueHandle_t requests;
 static volatile int volume = 60;
 
-static void play_chime(void)
+static void play(solis_sound_t sound)
 {
     esp_codec_dev_sample_info_t format = {
         .sample_rate = SOLIS_CHIME_RATE,
@@ -34,11 +34,11 @@ static void play_chime(void)
     }
     esp_codec_dev_set_out_vol(speaker, volume);
     int16_t samples[CHUNK];
-    for (int i = 0; i < SOLIS_CHIME_SAMPLES; i += CHUNK) {
-        int n =
-            SOLIS_CHIME_SAMPLES - i < CHUNK ? SOLIS_CHIME_SAMPLES - i : CHUNK;
+    const int count = solis_chime_samples(sound);
+    for (int i = 0; i < count; i += CHUNK) {
+        int n = count - i < CHUNK ? count - i : CHUNK;
         for (int k = 0; k < n; k++) {
-            samples[k] = solis_chime_sample(i + k);
+            samples[k] = solis_chime_sample(sound, i + k);
         }
         esp_codec_dev_write(speaker, samples, n * (int)sizeof samples[0]);
     }
@@ -52,7 +52,7 @@ static void sound_task(void *arg)
     for (;;) {
         if (xQueueReceive(requests, &sound, portMAX_DELAY) == pdTRUE &&
             volume > 0) {
-            play_chime();
+            play(sound);
         }
     }
 }

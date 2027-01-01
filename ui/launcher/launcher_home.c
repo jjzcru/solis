@@ -4,6 +4,7 @@
  * the grid is 2 x 2 per page so it fits inside the round screen. */
 #include "launcher_internal.h"
 #include "solis_platform.h"
+#include "solis_settings.h"
 #include "solis_ui.h"
 
 #define STATUS_BAR_HEIGHT 64
@@ -20,33 +21,21 @@
 #define DOT_ACTIVE_WIDTH 40
 #define DOTS_BOTTOM_OFFSET 30
 
+static lv_obj_t *home, *status_bar;
+static bool drawn_light;
+static lv_obj_t *airplane_label;
 static lv_obj_t *wifi_label;
 static lv_obj_t *clock_label;
-static lv_obj_t *battery_label;
+/* The battery, as on an iPhone: a body filled up to the level, and the tip on
+ * its right. The number (with battery percentage on) and the bolt (charging) go
+ * inside, so it takes the same space whatever it shows. */
+static struct {
+    lv_obj_t *whole, *fill, *content, *number, *bolt;
+} gauge;
 static lv_obj_t *pages;
 static lv_obj_t *dots;
 
 /* ---- status bar ---- */
-
-static const char *battery_icon(int percent, bool charging)
-{
-    if (charging) {
-        return SOLIS_ICON_BATTERY_CHARGING;
-    }
-    if (percent >= 90) {
-        return SOLIS_ICON_BATTERY_FULL;
-    }
-    if (percent >= 65) {
-        return SOLIS_ICON_BATTERY_HIGH;
-    }
-    if (percent >= 40) {
-        return SOLIS_ICON_BATTERY_MEDIUM;
-    }
-    if (percent >= 15) {
-        return SOLIS_ICON_BATTERY_LOW;
-    }
-    return SOLIS_ICON_BATTERY_EMPTY;
-}
 
 static const char *wifi_icon(int level)
 {
@@ -62,26 +51,116 @@ static const char *wifi_icon(int level)
     }
 }
 
+#define GAUGE_HEIGHT 18
+#define GAUGE_WIDTH 34 /* just fits "100" and the bolt */
+
+static lv_obj_t *gauge_part(lv_obj_t *parent, int32_t w, int32_t h,
+                            uint32_t color)
+{
+    lv_obj_t *part = lv_obj_create(parent);
+    lv_obj_remove_style_all(part);
+    lv_obj_remove_flag(part, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(part, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_size(part, w, h);
+    lv_obj_set_style_bg_color(part, lv_color_hex(color), 0);
+    lv_obj_set_style_bg_opa(part, LV_OPA_COVER, 0);
+    return part;
+}
+
+static void create_gauge(lv_obj_t *bar)
+{
+    gauge.whole = gauge_part(bar, LV_SIZE_CONTENT, GAUGE_HEIGHT, 0);
+    lv_obj_set_style_bg_opa(gauge.whole, LV_OPA_TRANSP, 0);
+    lv_obj_set_flex_flow(gauge.whole, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(gauge.whole, LV_FLEX_ALIGN_START,
+                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(gauge.whole, 1, 0);
+
+    lv_obj_t *body = gauge_part(gauge.whole, GAUGE_WIDTH, GAUGE_HEIGHT, 0x98989D);
+    lv_obj_set_style_radius(body, 6, 0);
+    lv_obj_set_style_clip_corner(body, true, 0);
+    lv_obj_t *tip = gauge_part(gauge.whole, 2, 6, 0x98989D);
+    lv_obj_set_style_radius(tip, 1, 0);
+
+    gauge.fill = gauge_part(body, 0, GAUGE_HEIGHT, 0xFFFFFF);
+    lv_obj_t *content = gauge_part(body, LV_PCT(100), LV_PCT(100), 0);
+    lv_obj_set_style_bg_opa(content, LV_OPA_TRANSP, 0);
+    gauge.content = content;
+    lv_obj_set_flex_flow(content, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(content, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(content, -1, 0); /* the bolt has blank sides */
+    gauge.number = lv_label_create(content);
+    lv_obj_set_style_text_font(gauge.number, &lv_font_montserrat_14, 0);
+    lv_label_set_text(gauge.number, "");
+    gauge.bolt = lv_label_create(content);
+    lv_label_set_text(gauge.bolt, SOLIS_ICON_LIGHTNING_FILL);
+}
+
+static void refresh_gauge(int percent, bool charging, bool as_number)
+{
+    lv_obj_set_width(gauge.fill, GAUGE_WIDTH * percent / 100);
+    bool plain = !solis_settings_low_power() && !charging && percent > 20;
+    bool light = solis_settings_light();
+    lv_obj_set_style_bg_color(
+        gauge.fill,
+        lv_color_hex(solis_settings_low_power() ? 0xFFD60A
+                     : charging                 ? 0x30D158
+                     : percent <= 20            ? 0xFF453A
+                     : light                    ? 0x3A3A3C
+                                                : 0xFFFFFF),
+        0);
+    /* Readable on the body and on the fill. */
+    lv_obj_set_style_text_color(
+        gauge.content, lv_color_hex(plain && light ? 0xFFFFFF : 0x000000), 0);
+    lv_label_set_text_fmt(gauge.number, "%d", percent);
+    lv_obj_set_flag(gauge.number, LV_OBJ_FLAG_HIDDEN, !as_number);
+    lv_obj_set_flag(gauge.bolt, LV_OBJ_FLAG_HIDDEN, !charging);
+    /* Small beside the number, larger on its own. */
+    lv_obj_set_style_text_font(
+        gauge.bolt, as_number ? &solis_icons_12 : &solis_icons_16, 0);
+}
+
+static void update_dots(void);
+
+/* Home is built once, so a change of appearance repaints it. */
+static void paint(void)
+{
+    drawn_light = solis_settings_light();
+    lv_obj_set_style_bg_color(home, lv_color_hex(LAUNCHER_BG_COLOR), 0);
+    lv_obj_set_style_text_color(home, lv_color_hex(LAUNCHER_TEXT_COLOR), 0);
+    lv_obj_set_style_bg_color(status_bar, lv_color_hex(LAUNCHER_BAR_COLOR), 0);
+    if (dots) {
+        update_dots();
+    }
+}
+
 void launcher_home_refresh_status(void)
 {
+    if (drawn_light != solis_settings_light()) {
+        paint();
+    }
     solis_status_t status;
     solis_platform_status(&status);
 
     if (status.time_valid) {
-        lv_label_set_text_fmt(clock_label, "%02d:%02d", status.hour,
-                              status.minute);
+        char now[16];
+        lv_label_set_text(clock_label, solis_settings_format_time(
+                                           status.hour, status.minute, false,
+                                           now, sizeof now));
     } else {
         lv_label_set_text(clock_label, "--:--");
     }
 
-    if (status.battery_percent < 0) {
-        lv_obj_add_flag(battery_label, LV_OBJ_FLAG_HIDDEN);
-    } else {
-        lv_obj_remove_flag(battery_label, LV_OBJ_FLAG_HIDDEN);
-        lv_label_set_text(battery_label, battery_icon(status.battery_percent,
-                                                      status.charging));
+    bool present = status.battery_percent >= 0;
+    lv_obj_set_flag(gauge.whole, LV_OBJ_FLAG_HIDDEN, !present);
+    if (present) {
+        refresh_gauge(status.battery_percent, status.charging,
+                      solis_settings_battery_percentage());
     }
 
+    lv_obj_set_flag(airplane_label, LV_OBJ_FLAG_HIDDEN,
+                    !solis_settings_airplane());
     if (status.wifi_level < 0) {
         lv_obj_add_flag(wifi_label, LV_OBJ_FLAG_HIDDEN);
     } else {
@@ -90,12 +169,28 @@ void launcher_home_refresh_status(void)
     }
 }
 
+/* One side of the clock. Both sides share the bar equally, whatever they hold,
+ * which keeps the clock in the middle; their content sits next to the clock. */
+static lv_obj_t *create_bar_side(lv_obj_t *bar, lv_flex_align_t align)
+{
+    lv_obj_t *side = lv_obj_create(bar);
+    lv_obj_remove_style_all(side);
+    lv_obj_remove_flag(side, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(side, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_height(side, LV_PCT(100));
+    lv_obj_set_flex_grow(side, 1);
+    lv_obj_set_flex_flow(side, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(side, align, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    return side;
+}
+
 static void create_status_bar(lv_obj_t *screen)
 {
     lv_obj_t *bar = lv_obj_create(screen);
     lv_obj_remove_style_all(bar);
+    status_bar = bar;
     lv_obj_set_size(bar, LV_PCT(100), STATUS_BAR_HEIGHT);
-    lv_obj_set_style_bg_color(bar, lv_color_hex(LAUNCHER_BAR_COLOR), 0);
     lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
     /* The bar's top is hidden by the round screen, so its content sits low and centred. */
     lv_obj_set_style_pad_top(bar, 22, 0);
@@ -106,15 +201,21 @@ static void create_status_bar(lv_obj_t *screen)
     lv_obj_remove_flag(bar, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
 
-    wifi_label = lv_label_create(bar);
+    lv_obj_t *left = create_bar_side(bar, LV_FLEX_ALIGN_END);
+    lv_obj_set_style_pad_column(left, 6, 0);
+    airplane_label = lv_label_create(left);
+    lv_obj_set_style_text_font(airplane_label, &solis_icons_24, 0);
+    lv_label_set_text(airplane_label, SOLIS_ICON_AIRPLANE);
+    wifi_label = lv_label_create(left);
     lv_obj_set_style_text_font(wifi_label, &solis_icons_24, 0);
 
     clock_label = lv_label_create(bar);
     lv_obj_set_style_text_font(clock_label, &lv_font_montserrat_24, 0);
 
-    battery_label = lv_label_create(bar);
-    lv_obj_set_style_text_font(battery_label, &solis_icons_24, 0);
+    lv_obj_t *right = create_bar_side(bar, LV_FLEX_ALIGN_START);
+    create_gauge(right);
 
+    paint();
     launcher_home_refresh_status();
 }
 
@@ -163,6 +264,7 @@ static void create_icon(lv_obj_t *page, const solis_app_t *app)
 
     lv_obj_t *symbol = lv_label_create(icon);
     lv_obj_set_style_text_font(symbol, &solis_icons_48, 0);
+    lv_obj_set_style_text_color(symbol, lv_color_white(), 0);
     lv_label_set_text(symbol, app->icon);
     lv_obj_center(symbol);
 
@@ -183,7 +285,7 @@ static void update_dots(void)
         bool active = (int32_t)i == page;
         lv_obj_set_size(dot, active ? DOT_ACTIVE_WIDTH : DOT_SIZE, DOT_SIZE);
         lv_obj_set_style_bg_color(
-            dot, lv_color_hex(active ? 0xFFFFFF : 0xC6C6C6), 0);
+            dot, lv_color_hex(active ? LAUNCHER_TEXT_COLOR : 0xC6C6C6), 0);
     }
 }
 
@@ -219,7 +321,10 @@ static lv_obj_t *create_page(void)
 
 lv_obj_t *launcher_home_create(void)
 {
-    lv_obj_t *screen = launcher_screen_create(LAUNCHER_BG_COLOR);
+    lv_obj_t *screen =
+        launcher_screen_create(LAUNCHER_BG_COLOR, LAUNCHER_TEXT_COLOR);
+    home = screen;
+    dots = NULL; /* of a home deleted before */
     create_status_bar(screen);
 
     pages = lv_obj_create(screen);
