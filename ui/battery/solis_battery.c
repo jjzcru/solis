@@ -3,8 +3,10 @@
 #include <string.h>
 
 #include "lvgl.h"
+#include "solis_battery_alert.h"
 #include "solis_log.h"
 #include "solis_platform.h"
+#include "solis_settings.h"
 #include "solis_store.h"
 
 #define TAG "battery"
@@ -37,6 +39,7 @@ static uint64_t uptime_ms; /* lv_tick wraps after 49 days; this doesn't */
 static uint32_t slot_ms;   /* how far into the newest slot we are */
 static slot_t slots[SLOTS];
 static int lowest; /* level since unplugged; -1 before the first reading */
+static int charged_to; /* level while plugged in; -1 when it isn't */
 static uint32_t revision;
 static bool restored; /* the saved history was merged in, or there's none */
 
@@ -108,9 +111,8 @@ static void restore_history(int64_t now)
 /* ---- watching ---- */
 
 /* Records the level in the newest slot, and adds what was used since the last
- * look. Only a new lowest
- * level counts: the gauge can waver between two values, and each dip would
- * add up. */
+ * look. Only a new lowest level counts: the gauge can waver between two values,
+ * and each dip would add up. */
 static void follow_use(const solis_status_t *status)
 {
     slot_t *slot = &slots[SLOTS - 1];
@@ -168,6 +170,31 @@ static void follow_charge(const solis_status_t *status)
     SOLIS_LOGI(TAG, "charged from %d%% to %d%%", charge.from, charge.now);
 }
 
+/* The alert, on the way down past each of these levels. Before follow_use,
+ * which moves `lowest`: so once each, however the gauge wavers, and not for a
+ * level the watch was already under when it started or was unplugged. */
+static void follow_low(const solis_status_t *status)
+{
+    static const int levels[] = {10, 20};
+    int percent = status->battery_percent;
+    if (status->plugged) {
+        solis_battery_alert_close();
+        if (charged_to >= 0 && charged_to < SOLIS_LOW_POWER_END &&
+            percent >= SOLIS_LOW_POWER_END && solis_settings_low_power()) {
+            solis_settings_set_low_power(false);
+        }
+        charged_to = percent;
+        return;
+    }
+    charged_to = -1;
+    for (size_t i = 0; i < sizeof levels / sizeof levels[0]; i++) {
+        if (lowest > levels[i] && percent <= levels[i]) {
+            solis_battery_alert_show(percent);
+            return;
+        }
+    }
+}
+
 static void check(lv_timer_t *t)
 {
     (void)t;
@@ -197,6 +224,7 @@ static void check(lv_timer_t *t)
     solis_status_t status;
     solis_platform_status(&status);
     if (status.battery_percent >= 0) { /* else no battery, or a failed read */
+        follow_low(&status);
         follow_use(&status);
         follow_charge(&status);
     }
@@ -212,7 +240,7 @@ void solis_battery_start(void)
     uptime_ms = slot_ms = 0;
     restored = false;
     memset(slots, 0, sizeof slots);
-    lowest = -1;
+    lowest = charged_to = -1;
     last = (typeof(last)){0};
     size_t size = sizeof last.saved;
     last.known =
@@ -244,6 +272,7 @@ void solis_battery_stop(void)
         timer = NULL;
         save_history();
     }
+    solis_battery_alert_close();
 }
 
 /* ---- reading ---- */
@@ -268,6 +297,11 @@ void solis_battery_levels(solis_battery_level_t out[SOLIS_BATTERY_LEVELS])
             .on_charger = slots[i].on_charger,
         };
     }
+}
+
+int32_t solis_battery_slot_age(void)
+{
+    return (int32_t)(slot_ms / 1000);
 }
 
 uint32_t solis_battery_revision(void)

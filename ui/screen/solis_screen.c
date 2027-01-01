@@ -136,7 +136,7 @@ static void check(lv_timer_t *timer)
 {
     (void)timer;
     if (on) {
-        int seconds = solis_settings_screen_timeout();
+        int seconds = solis_settings_screen_timeout_now();
         if (seconds > 0 &&
             lv_display_get_inactive_time(NULL) >= (uint32_t)seconds * 1000) {
             solis_screen_set_on(false);

@@ -67,6 +67,12 @@ const char *solis_platform_version(void)
 static lv_obj_t *dimmer;
 
 static bool screen_is_on = true;
+static int brightness_now;
+
+int sim_brightness(void)
+{
+    return brightness_now;
+}
 
 void solis_platform_set_screen_on(bool on)
 {
@@ -81,6 +87,7 @@ bool sim_screen_on(void)
 
 void solis_platform_set_brightness(int percent)
 {
+    brightness_now = percent;
     if (!lv_is_initialized()) {
         return;
     }

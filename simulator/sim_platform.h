@@ -20,6 +20,9 @@ int sim_volume(void);
 /* Whether the UI last turned the screen's light on (solis_platform_set_screen_on). */
 bool sim_screen_on(void);
 
+/* The brightness the UI last asked for, in percent. */
+int sim_brightness(void);
+
 /* The battery: its level (-1 for none), whether the cable is in, and whether
  * it's charging. It starts at 80%, unplugged. */
 void sim_battery(int percent, bool plugged, bool charging);

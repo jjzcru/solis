@@ -54,6 +54,7 @@ NVS, ESP-IDF's key-value store, in the `nvs` partition (24 KB, room for several 
 | Raise to wake | `settings`/`raise` (integer, 0 or 1) | 1 |
 | Tap to wake | `settings`/`tap` (integer, 0 or 1) | 1 |
 | Battery percentage in the status bar | `settings`/`batt_pct` (integer, 0 or 1) | 0 |
+| Low Power Mode | `settings`/`low_power` (integer, 0 or 1) | 0 |
 | Volume, 0–100 % | `settings`/`volume` (integer) | 60 |
 | Muted | `settings`/`mute` (integer, 0 or 1) | 0 |
 | Wi-Fi on | `settings`/`wifi_on` (integer, 0 or 1) | 0 |

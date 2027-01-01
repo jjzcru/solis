@@ -11,6 +11,7 @@
  *   raise wakes  0 or 1                  "settings"/"raise"
  *   tap wakes    0 or 1                  "settings"/"tap"
  *   battery %    0 or 1                  "settings"/"batt_pct"
+ *   low power    0 or 1                  "settings"/"low_power"
  *   volume       0..100 percent          "settings"/"volume"
  *   muted        0 or 1                  "settings"/"mute"
  *   Wi-Fi on     0 or 1                  "settings"/"wifi_on"
@@ -65,6 +66,17 @@ void solis_settings_set_tap_to_wake(bool on);
  * battery. Off by default. */
 bool solis_settings_battery_percentage(void);
 void solis_settings_set_battery_percentage(bool on);
+
+/* Low Power Mode, as on an iPhone: the screen at half the chosen brightness and
+ * off after SOLIS_LOW_POWER_TIMEOUT seconds, and a yellow battery in the status
+ * bar. The choices themselves are kept, to come back to. solis_battery turns it
+ * off once the watch has charged to SOLIS_LOW_POWER_END percent. */
+#define SOLIS_LOW_POWER_TIMEOUT 15
+#define SOLIS_LOW_POWER_END 80
+bool solis_settings_low_power(void);
+void solis_settings_set_low_power(bool on);
+/* The screen timeout in force: the chosen one, or Low Power Mode's. */
+int solis_settings_screen_timeout_now(void);
 
 /* Sound. Like brightness, volume applies at once and saves when asked; muting
  * keeps the volume, to come back to. */

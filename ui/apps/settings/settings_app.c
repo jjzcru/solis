@@ -9,6 +9,7 @@
  * live in solis_settings.h. */
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "solis_app.h"
 #include "solis_battery.h"
@@ -29,6 +30,7 @@
 #define DANGER_COLOR 0xFF453A
 #define GOOD_COLOR 0x30D158
 #define CHARGE_COLOR 0x64D2FF
+#define LOW_POWER_COLOR 0xFFD60A
 
 #define COLUMN_WIDTH 330
 #define HEADER_Y 30
@@ -1018,6 +1020,10 @@ static uint32_t level_color(int percent)
 #define CHART_BARS_HEIGHT 90
 #define CHART_NUMBER_HEIGHT 20
 #define CHART_MIN_TOP 10 /* percent: so 1% in an hour doesn't look like a lot */
+#define LEVEL_BAR_WIDTH 6
+#define LEVEL_STEP 8
+#define LEVEL_WIDTH (SOLIS_BATTERY_LEVELS * LEVEL_STEP)
+#define UNPICKED_OPA LV_OPA_40 /* the other bars, while one is picked */
 
 static lv_obj_t *block(lv_obj_t *parent, int32_t x, int32_t y, int32_t w,
                        int32_t h, int32_t radius, uint32_t color)
@@ -1059,18 +1065,114 @@ static void chart_legend(lv_obj_t *c, int32_t left, int32_t width, int32_t base,
     lv_obj_set_height(c, below + (charged ? 52 : 30));
 }
 
+/* ---- picking a bar: tap it, or slide along the chart ---- */
+
+typedef struct {
+    int count;
+    int32_t step;                 /* px from one bar to the next */
+    void (*paint)(void);          /* shows the pick, or none */
+    int picked;                   /* -1: none */
+    int32_t from_x;               /* where the finger went down */
+    bool sliding;
+    lv_obj_t *chart, *label;      /* gone when `page` is redrawn */
+} picker_t;
+
+static void paint_levels(void);
+static void paint_hours(void);
+static picker_t level_picker = {.count = SOLIS_BATTERY_LEVELS,
+                                .step = LEVEL_STEP,
+                                .paint = paint_levels,
+                                .picked = -1};
+static picker_t hour_picker = {.count = SOLIS_BATTERY_HOURS,
+                               .step = CHART_STEP,
+                               .paint = paint_hours,
+                               .picked = -1};
+
+static void on_pick(lv_event_t *e)
+{
+    picker_t *p = lv_event_get_user_data(e);
+    lv_point_t at;
+    lv_indev_get_point(lv_event_get_indev(e), &at);
+    lv_area_t a;
+    lv_obj_get_coords(p->chart, &a);
+    int bar = LV_CLAMP(0, (at.x - a.x1) / p->step, p->count - 1);
+    switch (lv_event_get_code(e)) {
+    case LV_EVENT_PRESSED:
+        p->from_x = at.x;
+        p->sliding = false;
+        return;
+    case LV_EVENT_PRESSING:
+        /* Only once it moves sideways: it may be the start of a scroll. */
+        if (!p->sliding && LV_ABS(at.x - p->from_x) < 10) {
+            return;
+        }
+        p->sliding = true;
+        break;
+    case LV_EVENT_CLICKED:
+        if (!p->sliding && bar == p->picked) {
+            bar = -1; /* a second tap puts it back */
+        }
+        break;
+    default:
+        return;
+    }
+    if (bar != p->picked) {
+        p->picked = bar;
+        p->paint();
+    }
+}
+
+static void pick_from(picker_t *p, lv_obj_t *chart, lv_obj_t *label)
+{
+    p->chart = chart;
+    p->label = label;
+    lv_obj_add_flag(chart, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(chart, on_pick, LV_EVENT_PRESSED, p);
+    lv_obj_add_event_cb(chart, on_pick, LV_EVENT_PRESSING, p);
+    lv_obj_add_event_cb(chart, on_pick, LV_EVENT_CLICKED, p);
+    p->paint();
+}
+
+/* "14:15", or "3 h 10 min ago" while the clock isn't set. */
+static void time_of(int32_t seconds_ago, char *out, size_t size)
+{
+    int64_t now;
+    struct tm local;
+    if (solis_platform_clock(&now)) {
+        time_t then = (time_t)(now - seconds_ago);
+        localtime_r(&then, &local);
+        snprintf(out, size, "%02d:%02d", local.tm_hour, local.tm_min);
+    } else {
+        int minutes = (int)(seconds_ago / 60);
+        snprintf(out, size, "%d:%02d ago", minutes / 60, minutes % 60);
+    }
+}
+
+/* The label for bar `i` of `p`, each `bar_s` long: "14:15-14:30, 84%". The last
+ * bar is still going on: it ends now. */
+static void label_bar(const picker_t *p, int32_t bar_s, const char *value)
+{
+    int after = p->count - 1 - p->picked; /* bars after this one */
+    int32_t last_end = solis_battery_slot_age() - SOLIS_BATTERY_SLOT_S;
+    int32_t end = last_end + after * bar_s;
+    char from[24], to[24] = "now";
+    time_of(end + bar_s, from, sizeof from);
+    if (after > 0) {
+        time_of(end, to, sizeof to);
+    }
+    lv_label_set_text_fmt(p->label, "%s-%s, %s", from, to, value);
+    lv_obj_set_style_text_color(p->label, lv_color_hex(TEXT_COLOR), 0);
+}
+
 /* The level chart: a bar for each quarter of an hour, red when low, over lines
  * at 0, 50 and 100%. Drawn by hand as one object, as it would take up to 64. */
-#define LEVEL_BAR_WIDTH 6
-#define LEVEL_STEP 8
-#define LEVEL_WIDTH (SOLIS_BATTERY_LEVELS * LEVEL_STEP)
-
 static void fill(lv_layer_t *layer, int32_t x, int32_t y, int32_t w, int32_t h,
-                 int32_t radius, uint32_t color)
+                 int32_t radius, uint32_t color, lv_opa_t opa)
 {
     lv_draw_rect_dsc_t dsc;
     lv_draw_rect_dsc_init(&dsc);
     dsc.bg_color = lv_color_hex(color);
+    dsc.bg_opa = opa;
     dsc.radius = radius;
     const lv_area_t area = {x, y, x + w - 1, y + h - 1};
     lv_draw_rect(layer, &dsc, &area);
@@ -1083,7 +1185,7 @@ static void draw_levels(lv_event_t *e)
     lv_obj_get_coords(lv_event_get_target(e), &a);
     for (int i = 0; i <= 2; i++) {
         fill(layer, a.x1, a.y1 + i * CHART_BARS_HEIGHT / 2, LEVEL_WIDTH, 1, 0,
-             DIVIDER_COLOR);
+             DIVIDER_COLOR, LV_OPA_COVER);
     }
     solis_battery_level_t levels[SOLIS_BATTERY_LEVELS];
     solis_battery_levels(levels);
@@ -1092,13 +1194,33 @@ static void draw_levels(lv_event_t *e)
         if (levels[i].percent >= 0) {
             int32_t h = LV_MAX(levels[i].percent * CHART_BARS_HEIGHT / 100, 2);
             fill(layer, x + 1, a.y1 + CHART_BARS_HEIGHT - h, LEVEL_BAR_WIDTH, h,
-                 h > 4 ? 2 : 0, level_color(levels[i].percent));
+                 h > 4 ? 2 : 0, level_color(levels[i].percent),
+                 level_picker.picked < 0 || level_picker.picked == i
+                     ? LV_OPA_COVER
+                     : UNPICKED_OPA);
         }
         if (levels[i].on_charger) {
             fill(layer, x, a.y1 + CHART_BARS_HEIGHT + 4, LEVEL_STEP, 4, 0,
-                 CHARGE_COLOR);
+                 CHARGE_COLOR, LV_OPA_COVER);
         }
     }
+}
+
+static void paint_levels(void)
+{
+    lv_obj_invalidate(level_picker.chart);
+    if (level_picker.picked < 0) {
+        lv_label_set_text(level_picker.label, "");
+        return;
+    }
+    solis_battery_level_t levels[SOLIS_BATTERY_LEVELS];
+    solis_battery_levels(levels);
+    char value[16] = "no data";
+    if (levels[level_picker.picked].percent >= 0) {
+        snprintf(value, sizeof value, "%d%%",
+                 levels[level_picker.picked].percent);
+    }
+    label_bar(&level_picker, SOLIS_BATTERY_SLOT_S, value);
 }
 
 static void level_chart(lv_obj_t *column)
@@ -1116,6 +1238,9 @@ static void level_chart(lv_obj_t *column)
         text(c, "Battery level", &lv_font_montserrat_16, TEXT_COLOR);
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 14, 12);
 
+    lv_obj_t *picked = text(c, "", &lv_font_montserrat_14, TEXT_COLOR);
+    lv_obj_align(picked, LV_ALIGN_TOP_RIGHT, -14, 14);
+
     const int32_t left = 14, top = 48;
     lv_obj_t *chart = box(c);
     lv_obj_set_pos(chart, left, top);
@@ -1129,17 +1254,49 @@ static void level_chart(lv_obj_t *column)
                        top + i * CHART_BARS_HEIGHT / 2 - 8);
     }
     chart_legend(c, left, LEVEL_WIDTH, top + CHART_BARS_HEIGHT, charged);
+    pick_from(&level_picker, chart, picked);
+}
+
+static lv_obj_t *hour_bars[SOLIS_BATTERY_HOURS]; /* NULL: no bar */
+
+static void paint_hours(void)
+{
+    solis_battery_hour_t hours[SOLIS_BATTERY_HOURS];
+    solis_battery_hours(hours);
+    int total = 0, picked = hour_picker.picked;
+    for (int i = 0; i < SOLIS_BATTERY_HOURS; i++) {
+        total += hours[i].used;
+        if (hour_bars[i]) {
+            lv_obj_set_style_bg_opa(hour_bars[i],
+                                    picked < 0 || picked == i ? LV_OPA_COVER
+                                                              : UNPICKED_OPA,
+                                    0);
+        }
+    }
+    if (picked < 0) {
+        lv_label_set_text_fmt(hour_picker.label, "%d%% used", total);
+        lv_obj_set_style_text_color(hour_picker.label,
+                                    lv_color_hex(SUBTLE_COLOR), 0);
+        return;
+    }
+    char value[16];
+    if (hours[picked].on_battery) {
+        snprintf(value, sizeof value, "%d%%", hours[picked].used);
+    } else {
+        snprintf(value, sizeof value,
+                 hours[picked].on_charger ? "charging" : "no data");
+    }
+    label_bar(&hour_picker, 3600, value);
 }
 
 static void usage_chart(lv_obj_t *column)
 {
     solis_battery_hour_t hours[SOLIS_BATTERY_HOURS];
     solis_battery_hours(hours);
-    int top = CHART_MIN_TOP, total = 0;
+    int top = CHART_MIN_TOP;
     bool charged = false;
     for (int i = 0; i < SOLIS_BATTERY_HOURS; i++) {
         top = LV_MAX(top, hours[i].used);
-        total += hours[i].used;
         charged |= hours[i].on_charger;
     }
 
@@ -1149,7 +1306,6 @@ static void usage_chart(lv_obj_t *column)
         text(c, "Usage per hour", &lv_font_montserrat_16, TEXT_COLOR);
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 14, 12);
     lv_obj_t *sum = text(c, "", &lv_font_montserrat_14, SUBTLE_COLOR);
-    lv_label_set_text_fmt(sum, "%d%% used", total);
     lv_obj_align(sum, LV_ALIGN_TOP_RIGHT, -14, 14);
 
     const int32_t left = 14 + (CHART_WIDTH - CHART_STEP * 8) / 2;
@@ -1157,10 +1313,11 @@ static void usage_chart(lv_obj_t *column)
     for (int i = 0; i < SOLIS_BATTERY_HOURS; i++) {
         const int32_t x = left + i * CHART_STEP;
         const int32_t bar_x = x + (CHART_STEP - CHART_BAR_WIDTH) / 2;
+        hour_bars[i] = NULL;
         if (hours[i].on_battery) {
             int32_t h = LV_MAX(hours[i].used * CHART_BARS_HEIGHT / top, 3);
-            block(c, bar_x, base - h, CHART_BAR_WIDTH, h, h > 8 ? 4 : 1,
-                  GOOD_COLOR);
+            hour_bars[i] = block(c, bar_x, base - h, CHART_BAR_WIDTH, h,
+                                 h > 8 ? 4 : 1, GOOD_COLOR);
             char used[16];
             snprintf(used, sizeof used, "%d%%", hours[i].used);
             chart_text(c, used, x + CHART_STEP / 2,
@@ -1177,11 +1334,24 @@ static void usage_chart(lv_obj_t *column)
     block(c, left, base, CHART_STEP * SOLIS_BATTERY_HOURS, 1, 0, DIVIDER_COLOR);
 
     chart_legend(c, left, CHART_STEP * SOLIS_BATTERY_HOURS, base, charged);
+
+    /* Over the bars, and clear: the whole hour's column can be tapped. */
+    lv_obj_t *chart = box(c);
+    lv_obj_set_pos(chart, left, 40);
+    lv_obj_set_size(chart, CHART_STEP * SOLIS_BATTERY_HOURS, base - 40 + 8);
+    pick_from(&hour_picker, chart, sum);
 }
 
 static void on_battery_percentage(lv_event_t *e)
 {
     solis_settings_set_battery_percentage(
+        lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
+}
+
+static void on_low_power(lv_event_t *e)
+{
+    /* refresh() then redraws the page: the colours and Auto-lock follow it. */
+    solis_settings_set_low_power(
         lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
 
@@ -1232,7 +1402,11 @@ static void battery_page(void)
             10);
         lv_obj_set_style_radius(level, 5, 0);
         lv_obj_set_style_bg_color(
-            level, lv_color_hex(level_color(st.battery_percent)), 0);
+            level,
+            lv_color_hex(solis_settings_low_power()
+                             ? LOW_POWER_COLOR
+                             : level_color(st.battery_percent)),
+            0);
         lv_obj_set_style_bg_opa(level, LV_OPA_COVER, 0);
     }
 
@@ -1257,12 +1431,19 @@ static void battery_page(void)
     switch_in(row(options, SOLIS_ICON_BATTERY_HIGH, GOOD_COLOR,
                   "Battery percentage", NULL, false),
               solis_settings_battery_percentage(), on_battery_percentage);
+    switch_in(row(options, SOLIS_ICON_BATTERY_LOW, 0xFF9F0A, "Low Power Mode",
+                  NULL, false),
+              solis_settings_low_power(), on_low_power);
     char after[24];
     nav_row(options, PAGE_SCREEN_TIMEOUT, SOLIS_ICON_LOCK_SIMPLE_FILL, 0x5E5CE6,
             "Auto-lock",
-            timeout_name(solis_settings_screen_timeout(), after, sizeof after));
-    note(column, "Battery percentage shows the charge as a number in the "
-                 "battery at the top of the home screen. Auto-lock turns the "
+            timeout_name(solis_settings_screen_timeout_now(), after,
+                         sizeof after));
+    note(column, "Tap a bar in the charts, or slide across them, to see its "
+                 "time. Battery percentage shows the charge as a number in the "
+                 "battery at the top of the home screen. Low Power Mode makes "
+                 "the screen half as bright and turns it off after 15 "
+                 "seconds, until the watch charges to 80%. Auto-lock turns the "
                  "screen off when it isn't being used, which saves battery.");
 }
 
@@ -1290,6 +1471,10 @@ static void screen_timeout_page(void)
     }
     note(column, "With no touch or button press for this long, the screen "
                  "turns off. Everything keeps running.");
+    if (solis_settings_low_power()) {
+        note(column, "Low Power Mode is on: until it's off, the screen turns "
+                     "off after 15 seconds, whatever is chosen here.");
+    }
 }
 
 static void on_time_zone(lv_event_t *e)
@@ -1349,9 +1534,12 @@ static void describe(page_t which, char *out, size_t size)
         solis_platform_status(&st);
         char title[32], detail[40];
         last_charge(title, sizeof title, detail, sizeof detail);
-        snprintf(out, size, "%s|%d|%lu|%s|%s",
+        snprintf(out, size, "%s|%d|%d|%lu|%s|%s",
                  battery_text(battery, sizeof battery), st.plugged,
+                 solis_settings_low_power(),
                  (unsigned long)solis_battery_revision(), title, detail);
+    } else if (which == PAGE_SCREEN_TIMEOUT) {
+        snprintf(out, size, "%d", solis_settings_low_power());
     } else if (which == PAGE_DEVICE) {
         solis_network_info_t info;
         solis_platform_network(&info);
@@ -1427,6 +1615,9 @@ static void show(page_t which)
     if (page) {
         lv_obj_delete_async(page); /* we may be inside one of its events */
         lv_obj_add_flag(page, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (which != current) {
+        level_picker.picked = hour_picker.picked = -1;
     }
     current = which;
     brightness_value = volume_value = NULL;

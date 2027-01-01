@@ -35,6 +35,7 @@ static int screen_timeout = SOLIS_SETTINGS_DEFAULT_SCREEN_TIMEOUT;
 static bool raise_to_wake = true;
 static bool tap_to_wake = true;
 static bool battery_percentage;
+static bool low_power;
 static size_t time_zone;
 static bool wifi_on;
 static int volume = SOLIS_SETTINGS_DEFAULT_VOLUME;
@@ -84,6 +85,12 @@ static int clamp_brightness(int percent)
     return percent < 1 ? 1 : percent > 100 ? 100 : percent;
 }
 
+static void apply_brightness(void)
+{
+    solis_platform_set_brightness(low_power ? clamp_brightness(brightness / 2)
+                                            : brightness);
+}
+
 void solis_settings_apply(void)
 {
     int32_t saved;
@@ -99,7 +106,11 @@ void solis_settings_apply(void)
             }
         }
     }
-    solis_platform_set_brightness(brightness);
+    int32_t saved_low_power;
+    low_power =
+        solis_store_get_i32(SOLIS_SETTINGS_NS, "low_power", &saved_low_power) &&
+        saved_low_power;
+    apply_brightness();
     solis_platform_set_time_zone(solis_time_zones[time_zone].posix);
     int32_t saved_timeout;
     screen_timeout = SOLIS_SETTINGS_DEFAULT_SCREEN_TIMEOUT;
@@ -168,7 +179,7 @@ int solis_settings_brightness(void)
 void solis_settings_set_brightness(int percent, bool save)
 {
     brightness = clamp_brightness(percent);
-    solis_platform_set_brightness(brightness);
+    apply_brightness();
     if (save &&
         !solis_store_set_i32(SOLIS_SETTINGS_NS, "brightness", brightness)) {
         SOLIS_LOGE(TAG, "couldn't save brightness");
@@ -235,6 +246,26 @@ void solis_settings_set_battery_percentage(bool on)
         SOLIS_LOGE(TAG, "couldn't save battery percentage");
     }
     SOLIS_LOGI(TAG, "battery percentage %s", on ? "on" : "off");
+}
+
+bool solis_settings_low_power(void)
+{
+    return low_power;
+}
+
+void solis_settings_set_low_power(bool on)
+{
+    low_power = on;
+    apply_brightness();
+    if (!solis_store_set_i32(SOLIS_SETTINGS_NS, "low_power", on)) {
+        SOLIS_LOGE(TAG, "couldn't save Low Power Mode");
+    }
+    SOLIS_LOGI(TAG, "Low Power Mode %s", on ? "on" : "off");
+}
+
+int solis_settings_screen_timeout_now(void)
+{
+    return low_power ? SOLIS_LOW_POWER_TIMEOUT : screen_timeout;
 }
 
 int solis_settings_volume(void)

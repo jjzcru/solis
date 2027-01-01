@@ -99,8 +99,9 @@ static void refresh_gauge(int percent, bool charging, bool as_number)
 {
     lv_obj_set_width(gauge.fill, GAUGE_WIDTH * percent / 100);
     lv_obj_set_style_bg_color(gauge.fill,
-                              lv_color_hex(charging        ? 0x30D158
-                                           : percent <= 20 ? 0xFF453A
+                              lv_color_hex(solis_settings_low_power() ? 0xFFD60A
+                                           : charging                 ? 0x30D158
+                                           : percent <= 20            ? 0xFF453A
                                                            : 0xFFFFFF),
                               0);
     lv_label_set_text_fmt(gauge.number, "%d", percent);

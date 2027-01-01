@@ -17,12 +17,13 @@ solis/
 │   │   ├── solis_app.h         the app interface and the registry
 │   │   ├── solis_spring.h      damped springs for animation (header only)
 │   │   ├── solis_battery.h     battery level and usage over 8 hours, and the last charge
+│   │   ├── solis_battery_alert.h the low battery alert
 │   │   ├── solis_settings.h    system settings: brightness, screen timeout, time zone, sound, Wi-Fi
 │   │   ├── solis_screen.h      the screen off and on, like locking a phone
 │   │   └── solis_chime.h       the chime's samples, shared by board and simulator
 │   ├── solis_ui.c              entry points: applies settings, starts the launcher
 │   ├── settings/solis_settings.c
-│   ├── battery/solis_battery.c
+│   ├── battery/solis_battery.c, solis_battery_alert.c
 │   ├── screen/solis_screen.c
 │   ├── portal/                 the phone setup page: page.html (the source), embed.cmake (into C),
 │   │                           solis_portal.c (its routes); built by the platforms, not into the UI library

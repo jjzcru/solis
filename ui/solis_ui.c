@@ -2,6 +2,7 @@
 
 #include "lvgl.h"
 #include "solis_battery.h"
+#include "solis_battery_alert.h"
 #include "solis_launcher.h"
 #include "solis_screen.h"
 #include "solis_settings.h"
@@ -27,6 +28,10 @@ void solis_ui_button(solis_button_t button, solis_press_t press)
     if (!solis_screen_is_on()) {
         solis_screen_set_on(
             true); /* a press on a dark screen wakes it, and does only that */
+        return;
+    }
+    if (solis_battery_alert_visible()) {
+        solis_battery_alert_close(); /* what's in front goes first */
         return;
     }
     solis_launcher_button(button, press);

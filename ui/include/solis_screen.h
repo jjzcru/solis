@@ -6,7 +6,7 @@
  * clock), and waking shows exactly what was there.
  *
  *   off   a PWR click, or no touch or button press for the screen timeout
- *         (solis_settings_screen_timeout)
+ *         (solis_settings_screen_timeout_now)
  *   on    a PWR click, a BOOT press, a tap (solis_settings_tap_to_wake), or
  *         raising the watch to look at it (solis_settings_raise_to_wake). The waking press or tap only wakes:
  *         it doesn't reach the app underneath.

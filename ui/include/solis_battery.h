@@ -2,8 +2,9 @@
 
 /*
  * The battery over time, for Settings -> Battery: the level and how much was
- * used across the last 8 hours, and the last charge. Watches solis_platform_status once a second,
- * with the screen off too.
+ * used across the last 8 hours, and the last charge. Watches
+ * solis_platform_status once a second, with the screen off too. Also shows the
+ * low battery alert at 20% and 10%, and ends Low Power Mode once charged.
  *
  * Time is counted from startup, so it works before the clock is set (the board
  * has no clock that survives a power cut: SNTP sets it). What's saved carries
@@ -54,6 +55,9 @@ void solis_battery_stop(void);
 void solis_battery_hours(solis_battery_hour_t out[SOLIS_BATTERY_HOURS]);
 /* The level across the same hours, oldest first; the last one is now. */
 void solis_battery_levels(solis_battery_level_t out[SOLIS_BATTERY_LEVELS]);
+/* How long ago the newest quarter of an hour began, in seconds: the others are
+ * SOLIS_BATTERY_SLOT_S each before it. */
+int32_t solis_battery_slot_age(void);
 /* Goes up whenever the hours or the levels change. */
 uint32_t solis_battery_revision(void);
 /* The last charge that added something and ended; false if none yet. */

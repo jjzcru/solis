@@ -9,6 +9,7 @@
 #include "solis_battery.h"
 #include "solis_launcher.h"
 #include "solis_screen.h"
+#include "solis_battery_alert.h"
 #include "solis_settings.h"
 #include "solis_store.h"
 #include "solis_ui.h"
@@ -1243,6 +1244,162 @@ int main(void)
     CHECK(tap_text("Counter"));
     settle();
     CHECK(solis_launcher_current() == &counter_app);
+    solis_launcher_close_all();
+    settle();
+
+    /* The low battery alert: on the way down past 20%, over whatever shows. */
+    solis_settings_set_brightness(60, true);
+    const uint32_t top_children = lv_obj_get_child_count(lv_layer_top());
+    sim_battery(21, false, false);
+    run_ms(1500);
+    CHECK(!solis_battery_alert_visible());
+    sim_battery(20, false, false);
+    run_ms(1500);
+    CHECK(solis_battery_alert_visible());
+    CHECK(has_label(lv_layer_top(), "20% of battery remaining"));
+    /* It catches every touch: the app under it doesn't open. */
+    CHECK(tap_text("Counter"));
+    settle();
+    CHECK(solis_launcher_current() == NULL);
+    tap_obj(find_label(lv_layer_top(), "Close"));
+    settle();
+    CHECK(!solis_battery_alert_visible());
+    CHECK(lv_obj_get_child_count(lv_layer_top()) == top_children);
+    CHECK(!solis_settings_low_power());
+    /* Once: not again as the gauge wavers, or as it goes on down... */
+    sim_battery(21, false, false);
+    run_ms(1500);
+    sim_battery(19, false, false);
+    run_ms(1500);
+    CHECK(!solis_battery_alert_visible());
+    /* ...until 10%. It lights a dark screen, which goes dark again even with
+     * Auto-lock at Never, and the alert is still there on waking. */
+    CHECK(solis_settings_screen_timeout() == 0);
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    CHECK(!solis_screen_is_on());
+    sim_battery(10, false, false);
+    run_ms(1500);
+    CHECK(solis_battery_alert_visible() && solis_screen_is_on());
+    run_ms(SOLIS_BATTERY_ALERT_LIT_MS + 500);
+    CHECK(solis_battery_alert_visible() && !solis_screen_is_on());
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    run_ms(SOLIS_BATTERY_ALERT_LIT_MS * 2); /* woken by hand: stays on */
+    CHECK(solis_screen_is_on());
+    /* Its button turns on Low Power Mode: half as bright, the screen off after
+     * 15 s, and both choices kept. */
+    CHECK(sim_brightness() == 60);
+    tap_obj(find_label(lv_layer_top(), "Low Power Mode"));
+    settle();
+    int32_t low_power_saved = 0;
+    CHECK(!solis_battery_alert_visible() && solis_settings_low_power());
+    CHECK(solis_store_get_i32(SOLIS_SETTINGS_NS, "low_power",
+                              &low_power_saved) &&
+          low_power_saved == 1);
+    CHECK(sim_brightness() == 30 && solis_settings_brightness() == 60);
+    run_ms(16000);
+    CHECK(!solis_screen_is_on() && solis_settings_screen_timeout() == 0);
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    /* A charge turns it off at 80%, and not before. */
+    sim_battery(79, true, true);
+    run_ms(1500);
+    CHECK(solis_settings_low_power());
+    sim_battery(80, true, true);
+    run_ms(1500);
+    CHECK(!solis_settings_low_power() && sim_brightness() == 60);
+    /* Turned on above that, it stays on. */
+    solis_settings_set_low_power(true);
+    sim_battery(85, true, true);
+    run_ms(1500);
+    CHECK(solis_settings_low_power());
+    solis_settings_set_low_power(false);
+    /* After a charge the alert comes again; 10% and 20% passed at once is one
+     * alert. BOOT closes it and does nothing else, and so does the charger. */
+    sim_battery(25, false, false);
+    run_ms(1500);
+    sim_battery(8, false, false);
+    run_ms(1500);
+    CHECK(has_label(lv_layer_top(), "8% of battery remaining"));
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_DOUBLE);
+    settle();
+    CHECK(!solis_battery_alert_visible() && !solis_launcher_recents_visible());
+    sim_battery(25, true, true);
+    run_ms(1500);
+    sim_battery(25, false, false);
+    run_ms(1500);
+    sim_battery(20, false, false);
+    run_ms(1500);
+    CHECK(solis_battery_alert_visible());
+    sim_battery(20, true, true);
+    run_ms(1500);
+    CHECK(!solis_battery_alert_visible());
+    /* Unplugged while already low: nothing new to say. */
+    sim_battery(20, false, false);
+    run_ms(1500);
+    CHECK(!solis_battery_alert_visible());
+
+    /* Tapping a bar shows its time and value; again, and it's back. */
+    sim_battery(84, true, true); /* a new slot of known values to look at */
+    run_ms(1500);
+    sim_battery(84, false, false);
+    run_ms(SOLIS_BATTERY_SLOT_S * 1000);
+    sim_battery(77, false, false);
+    run_ms(1500);
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("Battery"));
+    settle();
+    lv_obj_t *levels_card =
+        lv_obj_get_parent(find_label(lv_screen_active(), "Battery level"));
+    lv_obj_t *level_bars = lv_obj_get_child(levels_card, 2);
+    lv_obj_t *picked = lv_obj_get_child(levels_card, 1);
+    lv_obj_scroll_to_view_recursive(level_bars, LV_ANIM_OFF);
+    run_ms(50);
+    lv_area_t bars;
+    lv_obj_get_coords(level_bars, &bars);
+    CHECK(strcmp(lv_label_get_text(picked), "") == 0);
+    const int32_t middle = (bars.y1 + bars.y2) / 2;
+    tap(bars.x2 - 3, middle); /* the newest */
+    CHECK(strstr(lv_label_get_text(picked), "-now, 77%"));
+    /* Sliding moves it along; the quarter of an hour before was at 84%. */
+    drag((lv_point_t){bars.x2 - 40, middle}, 28, 0, 0);
+    CHECK(strstr(lv_label_get_text(picked), ", 84%"));
+    tap(bars.x2 - 12, middle);
+    CHECK(strcmp(lv_label_get_text(picked), "") == 0);
+    /* An hour of use: what was used in it, in place of the total. */
+    lv_obj_t *use_card =
+        lv_obj_get_parent(find_label(lv_screen_active(), "Usage per hour"));
+    lv_obj_t *use = lv_obj_get_child(use_card, 1);
+    lv_obj_t *use_bars = lv_obj_get_child(use_card, -1);
+    lv_obj_scroll_to_view_recursive(use_card, LV_ANIM_OFF);
+    run_ms(50);
+    lv_obj_get_coords(use_bars, &bars);
+    CHECK(strstr(lv_label_get_text(use), "% used"));
+    tap(bars.x2 - 10, (bars.y1 + bars.y2) / 2);
+    CHECK(strstr(lv_label_get_text(use), "-now, "));
+    /* Leaving the page forgets it. */
+    swipe_back();
+    settle();
+    CHECK(tap_text("Battery"));
+    settle();
+    use_card =
+        lv_obj_get_parent(find_label(lv_screen_active(), "Usage per hour"));
+    CHECK(strstr(lv_label_get_text(lv_obj_get_child(use_card, 1)), "% used"));
+    /* Its switch for Low Power Mode, and Auto-lock showing what's in force. */
+    solis_settings_set_low_power(true);
+    run_ms(1000);
+    CHECK(has_label(lv_screen_active(), "15 seconds"));
+    solis_settings_set_low_power(false);
+    run_ms(1000);
+    CHECK(has_label(lv_screen_active(), "Never"));
+    solis_launcher_close_all();
+    settle();
+    sim_battery(15, false, false); /* an alert showing when it's torn down */
+    run_ms(1500);
+    CHECK(solis_battery_alert_visible());
+    solis_ui_deinit();
+    run_ms(100);
+    CHECK(!solis_battery_alert_visible());
+    CHECK(lv_obj_get_child_count(lv_layer_top()) == 0);
 
     puts("ok");
     return 0;
