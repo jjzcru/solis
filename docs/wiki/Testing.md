@@ -12,6 +12,49 @@ Three test programs, in `simulator/`. They need no window, so they run on a Mac 
 | `test_face` | The Face model (`face_model.c`) without drawing: springs, tilt, flings, dizziness, surprise, blink rate, moods |
 | `test_store` | The store and its file: types, missing keys, name limits, small buffers, erase, namespaces, reloading from the file (including strings with tabs and newlines) |
 
+## Which kind of test
+
+| To test | Write |
+| --- | --- |
+| A screen, an app or a Settings page, as a user sees it | A block in `test_ui.c` ([below](#adding-a-test-for-an-app)) |
+| Rules or calculations that don't draw | A suite of its own, like `test_face.c` |
+| Firmware code | Move what doesn't touch the hardware to its own file, and give that a suite |
+| A chip, the radio, sleep | The board, by hand |
+
+## Creating a suite
+
+A suite is a small C program that returns 0 if everything passed. `simulator/test_face.c` is one to copy.
+
+1. Create `simulator/test_<name>.c`, with the `CHECK` macro from `test_face.c`, a function per behaviour that returns 0, and a `main` that runs them:
+
+   ```c
+   static int test_springs(void)
+   {
+       solis_spring_t s = solis_spring(0, 14, 0.45f);
+       s.target = 1;
+       for (int i = 0; i < 480; i++) {
+           solis_spring_step(&s, 1.0f / 240);
+       }
+       CHECK(solis_spring_at_rest(&s));
+       return 0;
+   }
+   ```
+
+2. Add it to the end of `simulator/CMakeLists.txt`:
+
+   ```cmake
+   add_executable(test_face test_face.c)
+   target_link_libraries(test_face PRIVATE solis_ui) # all of ui/
+   add_test(NAME face COMMAND test_face)
+   ```
+
+   For a firmware file, list it instead of linking `solis_ui`: `add_executable(test_thing test_thing.c ../firmware/main/thing.c)`.
+
+3. Run them all with `tools/dev/sim.sh test`, or only yours, from `simulator/`: `ctest --test-dir build -R face --output-on-failure`.
+4. Break the code on purpose and watch it fail.
+
+GitHub runs whatever `add_test` lists, so a new suite needs nothing there.
+
 ## How `test_ui` works
 
 It runs LVGL with a flush that does nothing and a touchscreen it controls, and advances time by hand (`run_ms`). It acts like a user, by position and by visible text:
@@ -50,7 +93,7 @@ It finds controls by what a user sees, not by internals, except for Counter's bu
 
 Time only passes in `run_ms()` and what calls it (`settle()`, taps, drags), so waiting an hour takes moments: `run_ms(60 * 60 * 1000)`.
 
-If an app has rules of its own (a game, a timer, the Face's moods), keep them in a separate file that doesn't draw, as `face_model.c` does, and test that directly, as `test_face.c` does. A new test program needs `add_executable`, `target_link_libraries` and `add_test` in `simulator/CMakeLists.txt`.
+If an app has rules of its own (a game, a timer, the Face's moods), keep them in a separate file that doesn't draw, as `face_model.c` does, and test that directly, as `test_face.c` does. See [Creating a suite](#creating-a-suite).
 
 ## AddressSanitizer
 
@@ -60,7 +103,7 @@ Most C memory errors only show up as odd behaviour on the board. Run the tests w
 cd simulator
 cmake -G Ninja -B build-asan -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer" \
       -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
-cmake --build build-asan && ./build-asan/test_ui && ./build-asan/test_face && ./build-asan/test_store
+cmake --build build-asan && ctest --test-dir build-asan --output-on-failure
 ```
 
 On Linux, add `ASAN_OPTIONS=detect_stack_use_after_return=0` before the tests, or `test_ui` takes about 10 minutes. Linux also reports memory that was never freed, which the Mac doesn't.
