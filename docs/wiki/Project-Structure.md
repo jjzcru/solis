@@ -58,7 +58,7 @@ solis/
 │   ├── platform.c              the seam with stand-ins; keyboard as motion; logging
 │   ├── store.c                 solis_store.h in a text file
 │   ├── sim_platform.h          lets tests set the stand-ins
-│   ├── test_ui.c, test_face.c, test_store.c
+│   ├── test_ui.c, test_face.c, test_store.c, test_rtc.c
 │   └── lv_conf.h               LVGL configuration for the simulator
 ├── firmware/                   the ESP-IDF project for the board
 │   ├── CMakeLists.txt          adds ../ui as a component
@@ -66,6 +66,7 @@ solis/
 │   ├── main/store.c, store.h   solis_store.h on NVS
 │   ├── main/power.c, power.h   the AXP2101: battery level, charging, PWR, power off
 │   ├── main/wifi.c, wifi.h     Wi-Fi as a station, and SNTP
+│   ├── main/clock_chip.c, rtc_time.c  the clock chip, on boards that have one
 │   ├── main/zone.c             finds the time zone from the internet address
 │   ├── main/sound.c, sound.h   the speaker
 │   ├── main/portal.c, portal.h the setup hotspot and web server

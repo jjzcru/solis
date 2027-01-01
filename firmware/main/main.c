@@ -21,6 +21,7 @@
 #include "qmi8658.h"
 
 #include "esp_timer.h"
+#include "clock_chip.h"
 #include "power.h"
 #include "sound.h"
 #include "wifi.h"
@@ -141,12 +142,13 @@ void solis_platform_set_clock(int64_t epoch)
 {
     const struct timeval now = {.tv_sec = (time_t)epoch};
     settimeofday(&now, NULL);
+    clock_chip_save();
 }
 
 bool solis_platform_clock(int64_t *epoch)
 {
-    /* It starts at 1970, until SNTP (wifi.c) or the user sets it: the board has
-     * no clock chip. */
+    /* It starts at 1970, until the clock chip (clock_chip.c; not every board has
+     * one), SNTP (wifi.c) or the user sets it. */
     *epoch = time(NULL);
     return *epoch >= 1735689600; /* 2025-01-01 */
 }
@@ -389,6 +391,7 @@ void app_main(void)
     sound_init();
     wifi_init(); /* off until the saved settings, applied by solis_ui_init, turn it on */
     power_init(); /* the I2C bus exists now (the BSP made it for touch); before the UI reads the battery */
+    clock_chip_init(); /* before the UI shows the time */
 
     /* LVGL runs in its own task, so take its lock before touching the UI.
      * Despite the header comment, this returns ESP_OK rather than true. */

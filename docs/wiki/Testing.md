@@ -4,13 +4,14 @@
 tools/dev/sim.sh test      # or: ctest --test-dir build --output-on-failure
 ```
 
-Three test programs, in `simulator/`. They need no window, so they run on a Mac or on Linux:
+Four test programs, in `simulator/`. They need no window, so they run on a Mac or on Linux:
 
 | Test | Covers |
 | --- | --- |
 | `test_ui` | The real UI against a fake display and touchscreen: every navigation path and gesture, apps keeping state in the background, closing from every place, BOOT presses and their fallbacks, Counter saving to the store and Face reading it (with the mood by parity), opening and closing every registered app without leaking screens or timers, the screen fading off and on, the battery's history, alert, charging screen and Low Power Mode, powering off, and tearing the UI down mid-transition and starting it again |
 | `test_face` | The Face model (`face_model.c`) without drawing: springs, tilt, flings, dizziness, surprise, blink rate, moods |
 | `test_store` | The store and its file: types, missing keys, name limits, small buffers, erase, namespaces, reloading from the file (including strings with tabs and newlines) |
+| `test_rtc` | The clock chip's date conversion (`rtc_time.c`): every day from 2000 to 2099, and refusing a time the chip lost or that isn't a date |
 
 ## Which kind of test
 
@@ -18,7 +19,7 @@ Three test programs, in `simulator/`. They need no window, so they run on a Mac 
 | --- | --- |
 | A screen, an app or a Settings page, as a user sees it | A block in `test_ui.c` ([below](#adding-a-test-for-an-app)) |
 | Rules or calculations that don't draw | A suite of its own, like `test_face.c` |
-| Firmware code | Move what doesn't touch the hardware to its own file, and give that a suite |
+| Firmware code | Move what doesn't touch the hardware to its own file, as `rtc_time.c` is to `clock_chip.c`, and give that a suite |
 | A chip, the radio, sleep | The board, by hand |
 
 ## Creating a suite
@@ -48,7 +49,7 @@ A suite is a small C program that returns 0 if everything passed. `simulator/tes
    add_test(NAME face COMMAND test_face)
    ```
 
-   For a firmware file, list it instead of linking `solis_ui`: `add_executable(test_thing test_thing.c ../firmware/main/thing.c)`.
+   For a firmware file, list it instead of linking `solis_ui`: `add_executable(test_rtc test_rtc.c ../firmware/main/rtc_time.c)`.
 
 3. Run them all with `tools/dev/sim.sh test`, or only yours, from `simulator/`: `ctest --test-dir build -R face --output-on-failure`.
 4. Break the code on purpose and watch it fail.

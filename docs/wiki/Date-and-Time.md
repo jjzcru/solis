@@ -14,6 +14,8 @@ Anything that shows a time uses `solis_settings_format_time()`, so it follows 24
 
 The board's clock stops when the watch powers off: this board has no clock chip to keep the time (the 1.75, without the C, does). With Wi-Fi the time comes back a few seconds after starting; a time set by hand has to be set again.
 
+On a board with a PCF85063A clock chip, `firmware/main/clock_chip.c` finds it at startup and uses it: the time is saved in it, as UTC, whenever SNTP or the user sets the clock, and read back at the next start. This hasn't been tried on a board that has one.
+
 ## Finding the time zone
 
 The watch has no GPS, so it asks a server where its **internet address** is: one HTTPS request to `https://ipinfo.io/timezone`, which answers with a name such as `America/Panama`. It asks each time Wi-Fi connects, and once a day while it stays connected. A failure is tried again after a minute, then twice as long each time, up to an hour.

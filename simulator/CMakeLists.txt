@@ -97,3 +97,7 @@ add_test(NAME face COMMAND test_face)
 add_executable(test_store test_store.c store.c)
 target_include_directories(test_store PRIVATE $<TARGET_PROPERTY:solis_ui,INTERFACE_INCLUDE_DIRECTORIES>)
 add_test(NAME store COMMAND test_store)
+
+# The clock chip's date conversion: firmware code with nothing of the board in it.
+add_executable(test_rtc test_rtc.c ../firmware/main/rtc_time.c)
+add_test(NAME rtc COMMAND test_rtc)
