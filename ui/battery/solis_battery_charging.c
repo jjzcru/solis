@@ -1,8 +1,11 @@
 #include "solis_battery_charging.h"
 
 #include "lvgl.h"
+#include "solis_chime.h"
 #include "solis_icons.h"
+#include "solis_platform.h"
 #include "solis_screen.h"
+#include "solis_settings.h"
 
 #define RING_SIZE 300
 #define RING_WIDTH 18
@@ -11,7 +14,8 @@
 
 static lv_obj_t *overlay;
 static lv_obj_t *ring;
-static lv_timer_t *timer;
+static lv_timer_t *timer; /* to show it after the sound, then to close it */
+static int level;         /* to show */
 
 static void stop_timer(void)
 {
@@ -21,7 +25,7 @@ static void stop_timer(void)
     }
 }
 
-static void fill_ring(void *arc, int32_t level);
+static void fill_ring(void *arc, int32_t tenths);
 
 void solis_battery_charging_close(void)
 {
@@ -54,9 +58,9 @@ static void on_tap(lv_event_t *e)
 }
 
 /* In tenths of a percent: whole ones move in steps. */
-static void fill_ring(void *arc, int32_t level)
+static void fill_ring(void *arc, int32_t tenths)
 {
-    lv_arc_set_value(arc, level);
+    lv_arc_set_value(arc, tenths);
 }
 
 static lv_obj_t *add_text(const char *string, const lv_font_t *font,
@@ -120,6 +124,26 @@ void solis_battery_charging_show(int percent)
     solis_screen_light_up(SOLIS_BATTERY_CHARGING_MS - SOLIS_SCREEN_FADE_OUT_MS -
                               300,
                           SOLIS_BATTERY_CHARGING_DIM);
+}
+
+static void on_sound_over(lv_timer_t *t)
+{
+    (void)t;
+    solis_battery_charging_show(level);
+}
+
+void solis_battery_charging_begin(int percent)
+{
+    solis_battery_charging_close();
+    if (!solis_platform_sound_available() || solis_settings_muted() ||
+        solis_settings_volume() == 0) {
+        solis_battery_charging_show(percent);
+        return;
+    }
+    solis_platform_play(SOLIS_SOUND_CHARGING);
+    level = percent;
+    timer = lv_timer_create(on_sound_over, solis_chime_ms(SOLIS_SOUND_CHARGING),
+                            NULL);
 }
 
 bool solis_battery_charging_visible(void)

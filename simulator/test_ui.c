@@ -1264,6 +1264,24 @@ int main(void)
         CHECK(LV_ABS(solis_chime_sample(sound, count - 1)) < 50);
     }
     CHECK(peaks[SOLIS_SOUND_CHARGING] * 2 < peaks[SOLIS_SOUND_CHIME]);
+    /* The charging sound is one swell: up, then down, never up again. */
+    double before = 0;
+    int turns = 0, rising = 1;
+    const int window = SOLIS_CHIME_RATE / 20;
+    for (int i = 0; i + window <= solis_chime_samples(SOLIS_SOUND_CHARGING);
+         i += window) {
+        double sum = 0;
+        for (int k = 0; k < window; k++) {
+            double sample = solis_chime_sample(SOLIS_SOUND_CHARGING, i + k);
+            sum += sample * sample;
+        }
+        if (rising ? sum < before : sum > before) {
+            rising = !rising;
+            turns++;
+        }
+        before = sum;
+    }
+    CHECK(turns == 1);
     solis_launcher_open(&settings_app);
     settle();
     CHECK(tap_text("General"));
@@ -1614,7 +1632,9 @@ int main(void)
 
     /* The charging screen: when the cable goes in, for a moment. */
     sim_battery(30, true, true);
-    run_ms(1500);
+    run_ms(1100);
+    CHECK(!solis_battery_charging_visible()); /* the sound comes first */
+    run_ms(700);
     CHECK(solis_battery_charging_visible());
     CHECK(has_label(lv_layer_top(), "30%"));
     run_ms(SOLIS_BATTERY_CHARGING_MS);
@@ -1626,12 +1646,29 @@ int main(void)
     sim_battery(31, false, false);
     run_ms(1500);
     sim_battery(31, true, true);
-    run_ms(1100);
+    run_ms(1800);
     CHECK(solis_battery_charging_visible());
     CHECK(tap_text("Counter"));
     settle();
     CHECK(!solis_battery_charging_visible());
     CHECK(solis_launcher_current() == NULL);
+    /* Unplugged before the sound is over, it never comes. */
+    sim_battery(31, false, false);
+    run_ms(1500);
+    sim_battery(31, true, true);
+    run_ms(700);
+    sim_battery(31, false, false);
+    for (int i = 0; i < 30; i++) {
+        run_ms(100);
+        CHECK(!solis_battery_charging_visible());
+    }
+    /* Muted, there's nothing to wait for. */
+    solis_settings_set_muted(true);
+    sim_battery(31, true, true);
+    run_ms(600);
+    CHECK(solis_battery_charging_visible());
+    solis_settings_set_muted(false);
+    run_ms(SOLIS_BATTERY_CHARGING_MS + 500);
     /* On a dark screen it fades in dimly, then back to black; it only closes
      * once it's dark, so what's under it is never seen. */
     const int chosen = sim_brightness();
