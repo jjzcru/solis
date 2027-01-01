@@ -31,6 +31,8 @@ If the screen was dark, the alert lights it with `solis_screen_light_up(ms, 100)
 
 ## The charging screen
 
+A soft chime plays with it, at the Settings volume, and not when muted. The cable is noticed within about a second. Starting the watch with the cable already in shows and plays nothing.
+
 When the cable goes in, a ring fills with green up to the level, around the percentage and a bolt. A touch or a button press closes it.
 
 On a lit screen it fades in over what's there, and out again, in 200 ms.

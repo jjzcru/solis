@@ -325,19 +325,27 @@ void solis_platform_set_volume(int percent)
     volume_percent = percent < 0 ? 0 : percent > 100 ? 100 : percent;
 }
 
+static solis_sound_t last_sound;
+
 void solis_platform_play(solis_sound_t sound)
 {
-    (void)sound;
     sounds_played++;
+    last_sound = sound;
     /* Tests have no window and no audio: count the sound, play nothing. */
     if (volume_percent == 0 || !sim_host_has_speakers()) {
         return;
     }
-    static int16_t samples[SOLIS_CHIME_SAMPLES];
-    for (int i = 0; i < SOLIS_CHIME_SAMPLES; i++) {
-        samples[i] = (int16_t)(solis_chime_sample(i) * volume_percent / 100);
+    static int16_t samples[SOLIS_CHIME_MAX_SAMPLES];
+    const int count = solis_chime_samples(sound);
+    for (int i = 0; i < count; i++) {
+        samples[i] = (int16_t)(solis_chime_sample(sound, i) * volume_percent / 100);
     }
-    sim_host_play(samples, SOLIS_CHIME_SAMPLES, SOLIS_CHIME_RATE);
+    sim_host_play(samples, (size_t)count, SOLIS_CHIME_RATE);
+}
+
+solis_sound_t sim_last_sound(void)
+{
+    return last_sound;
 }
 
 int sim_sounds_played(void)

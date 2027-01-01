@@ -11,7 +11,7 @@
 #include "solis_store.h"
 
 #define TAG "battery"
-#define CHECK_MS 1000
+#define CHECK_MS 500 /* soon enough for the chime to answer the cable */
 #define SLOT_MS (SOLIS_BATTERY_SLOT_S * 1000u)
 #define SLOTS_PER_HOUR (3600 / SOLIS_BATTERY_SLOT_S)
 #define SLOTS SOLIS_BATTERY_LEVELS
@@ -183,6 +183,7 @@ static void follow_low(const solis_status_t *status)
         solis_battery_alert_close();
         if (charged_to < 0 && lowest >= 0) { /* it was off the cable before */
             solis_battery_charging_show(percent);
+            solis_platform_play(SOLIS_SOUND_CHARGING); /* silent if muted */
         }
         if (charged_to >= 0 && charged_to < SOLIS_LOW_POWER_END &&
             percent >= SOLIS_LOW_POWER_END && solis_settings_low_power()) {

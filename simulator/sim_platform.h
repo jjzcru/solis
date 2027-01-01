@@ -15,6 +15,7 @@ void sim_store_open(const char *path);
 /* Sound: how many sounds have played, and the volume they'd play at. The
  * simulator also plays them through the computer's speakers when it has a window. */
 int sim_sounds_played(void);
+solis_sound_t sim_last_sound(void);
 int sim_volume(void);
 
 /* Whether the UI last turned the screen's light on (solis_platform_set_screen_on). */

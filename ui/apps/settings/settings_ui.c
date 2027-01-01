@@ -4,6 +4,7 @@
 #define ROW_HEIGHT 58
 #define ICON_SIZE 34
 #define CARD_RADIUS 16
+#define SECTION_GAP 14 /* on top of the 10 between everything in a column */
 
 lv_obj_t *ui_box(lv_obj_t *parent)
 {
@@ -24,7 +25,19 @@ lv_obj_t *ui_text(lv_obj_t *parent, const char *string,
     return label;
 }
 
-lv_obj_t *ui_caption(lv_obj_t *column, const char *string)
+/* On what introduces the card after it: a caption, or a note that opens the
+ * page. */
+#define INTRODUCES LV_OBJ_FLAG_USER_1
+
+/* Sets a new section apart from the one before. */
+static void start_section(lv_obj_t *obj)
+{
+    if (lv_obj_get_index(obj) > 0) {
+        lv_obj_set_style_margin_top(obj, SECTION_GAP, 0);
+    }
+}
+
+static lv_obj_t *small_text(lv_obj_t *column, const char *string)
 {
     lv_obj_t *label =
         ui_text(column, string, &lv_font_montserrat_14, SUBTLE_COLOR);
@@ -32,10 +45,21 @@ lv_obj_t *ui_caption(lv_obj_t *column, const char *string)
     return label;
 }
 
+lv_obj_t *ui_caption(lv_obj_t *column, const char *string)
+{
+    lv_obj_t *label = small_text(column, string);
+    lv_obj_add_flag(label, INTRODUCES);
+    start_section(label);
+    return label;
+}
+
 void ui_note(lv_obj_t *column, const char *string)
 {
-    lv_obj_t *label = ui_caption(column, string);
+    lv_obj_t *label = small_text(column, string);
     lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+    if (lv_obj_get_index(label) == 0) {
+        lv_obj_add_flag(label, INTRODUCES);
+    }
 }
 
 /* A rounded card that holds rows. */
@@ -48,6 +72,10 @@ lv_obj_t *ui_card(lv_obj_t *column)
     lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
     lv_obj_set_style_clip_corner(c, true, 0);
     lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
+    lv_obj_t *before = lv_obj_get_sibling(c, -1);
+    if (!before || !lv_obj_has_flag(before, INTRODUCES)) {
+        start_section(c);
+    }
     return c;
 }
 

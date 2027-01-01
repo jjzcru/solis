@@ -145,7 +145,8 @@ void solis_platform_set_clock(int64_t epoch)
 
 bool solis_platform_clock(int64_t *epoch)
 {
-    /* It starts at 1970, until SNTP (wifi.c) or the user sets it; there's no RTC driver. */
+    /* It starts at 1970, until SNTP (wifi.c) or the user sets it: the board has
+     * no clock chip. */
     *epoch = time(NULL);
     return *epoch >= 1735689600; /* 2025-01-01 */
 }
@@ -159,13 +160,13 @@ void solis_platform_status(solis_status_t *out)
     out->time_valid = solis_platform_clock(&epoch);
     out->hour = local.tm_hour;
     out->minute = local.tm_min;
-    /* The AXP2101, read at most every 2 s: the status bar asks often, and each
+    /* The AXP2101, read at most twice a second: the status bar asks often, and each
      * read is three I2C transfers on the bus the touch panel shares. */
     static power_state_t power = {.percent = -1};
     static bool read_once;
     static int64_t read_at_us;
     int64_t now_us = esp_timer_get_time();
-    if (!read_once || now_us - read_at_us >= 2000000) {
+    if (!read_once || now_us - read_at_us >= 500000) {
         read_once = true;
         read_at_us = now_us;
         if (!power_read(&power)) {

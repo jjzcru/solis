@@ -7,6 +7,7 @@
 
 #include "sim_platform.h"
 #include "solis_battery.h"
+#include "solis_chime.h"
 #include "solis_launcher.h"
 #include "solis_screen.h"
 #include "solis_battery_alert.h"
@@ -1233,8 +1234,30 @@ int main(void)
 
     /* Battery. Unplugging shows everywhere at once: About went on saying
      * "charging" until it was opened again. */
+    played = sim_sounds_played();
     sim_battery(35, true, true);
+    run_ms(600);
+    CHECK(sim_sounds_played() == played + 1 &&
+          sim_last_sound() == SOLIS_SOUND_CHARGING);
     run_ms(SOLIS_BATTERY_CHARGING_MS + 1500); /* the charging screen */
+    sim_battery(36, true, true);
+    run_ms(2000);
+    sim_battery(35, true, true);
+    run_ms(2000);
+    CHECK(sim_sounds_played() == played + 1); /* once per connection */
+    /* The sounds start and end in silence (no click), and are never too loud
+     * for a sample. */
+    for (int sound = SOLIS_SOUND_CHIME; sound <= SOLIS_SOUND_CHARGING;
+         sound++) {
+        int count = solis_chime_samples(sound), peak = 0;
+        CHECK(count <= SOLIS_CHIME_MAX_SAMPLES);
+        for (int i = 0; i < count; i++) {
+            peak = LV_MAX(peak, LV_ABS(solis_chime_sample(sound, i)));
+        }
+        CHECK(peak > 8000 && peak < 32000);
+        CHECK(solis_chime_sample(sound, 0) == 0);
+        CHECK(LV_ABS(solis_chime_sample(sound, count - 1)) < 50);
+    }
     solis_launcher_open(&settings_app);
     settle();
     CHECK(tap_text("General"));
