@@ -29,6 +29,11 @@ FetchContent_Declare(lvgl
     GIT_TAG v9.5.0
     GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(lvgl)
+# LVGL's roller shifts negative numbers left, which the sanitizer build would stop
+# at. Every compiler used here does what LVGL expects, so that one check is off
+# for that one file.
+set_source_files_properties("${lvgl_SOURCE_DIR}/src/widgets/roller/lv_roller.c"
+    TARGET_DIRECTORY lvgl PROPERTIES COMPILE_OPTIONS "-fno-sanitize=shift-base")
 if(SOLIS_SIM_WINDOW)
     target_link_libraries(lvgl PUBLIC SDL2::SDL2)
     target_compile_definitions(lvgl PUBLIC SOLIS_SIM_WINDOW) # for lv_conf.h

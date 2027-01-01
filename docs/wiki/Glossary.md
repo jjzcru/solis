@@ -4,7 +4,7 @@
 | --- | --- |
 | **Access point (AP), hotspot** | Wi-Fi as a network others join. The setup hotspot runs as AP+STA: its own network and a normal connection at once |
 | **App** | One `solis_app_t`: id, name, icon, colour and lifecycle hooks. See [Apps](Apps.md) |
-| **AXP2101** | The board's power chip: charging, battery level, the PWR button. No driver yet |
+| **AXP2101** | The board's power chip: charging, battery level, the PWR button |
 | **Background** | An app that's running but not on screen: its screen and state are kept, `pause` was called |
 | **BOOT** | The side button on GPIO0; also the pin that selects download mode at power-on |
 | **BSP** | Board support package: Waveshare's `esp32_s3_touch_amoled_1_75c` component, which knows the board's pins and chips |

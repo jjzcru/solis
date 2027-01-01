@@ -5,7 +5,8 @@
  * from the event task ever touches LVGL. Credentials aren't kept by ESP-IDF
  * (storage is RAM); the UI saves the network (solis_settings.c).
  *
- * Once connected, SNTP sets the clock from pool.ntp.org. */
+ * Once connected, SNTP sets the clock from pool.ntp.org, unless it's set by hand
+ * (wifi_set_time_auto). */
 #include "wifi.h"
 
 #include <stdio.h>
@@ -18,12 +19,15 @@
 #include "esp_netif_sntp.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "lwip/sockets.h"
 #include "portal.h"
 #include "solis_platform.h"
 
 #define MAX_RETRIES 3
 #define MAX_RECORDS 20
+/* Router beacons (about 102 ms each) between listens, for wifi_listen_less. */
+#define LISTEN_INTERVAL 10
 
 static const char *TAG = "wifi";
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
@@ -41,7 +45,11 @@ static int retries;
 static bool scanning;
 static solis_wifi_network_t found[MAX_RECORDS];
 static int found_count;
+/* SNTP, started and stopped from the event task and the UI's: under its lock. */
+static SemaphoreHandle_t sntp_lock;
 static bool sntp_started;
+static bool sntp_online; /* there has been a connection, so it can start */
+static bool sntp_wanted = true;
 
 static wifi_ap_record_t
     records[MAX_RECORDS]; /* static: the event task's stack is small */
@@ -51,6 +59,30 @@ static void set_state(solis_wifi_state_t s)
     portENTER_CRITICAL(&lock);
     state = s;
     portEXIT_CRITICAL(&lock);
+}
+
+static void update_sntp(void)
+{
+    if (sntp_wanted && sntp_online && !sntp_started) {
+        /* The clock, from the internet; time_valid turns true once it's set. */
+        esp_sntp_config_t config =
+            ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+        sntp_started = esp_netif_sntp_init(&config) == ESP_OK;
+    } else if (!sntp_wanted && sntp_started) {
+        esp_netif_sntp_deinit();
+        sntp_started = false;
+    }
+}
+
+void wifi_set_time_auto(bool on)
+{
+    if (!ready) {
+        return;
+    }
+    xSemaphoreTake(sntp_lock, portMAX_DELAY);
+    sntp_wanted = on;
+    update_sntp();
+    xSemaphoreGive(sntp_lock);
 }
 
 static void start_scan(void)
@@ -171,17 +203,19 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             scan_wanted = false;
             start_scan();
         }
-        if (!sntp_started) {
-            /* The clock, from the internet; time_valid turns true once it's set. */
-            esp_sntp_config_t config =
-                ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
-            sntp_started = esp_netif_sntp_init(&config) == ESP_OK;
-        }
+        xSemaphoreTake(sntp_lock, portMAX_DELAY);
+        sntp_online = true;
+        update_sntp();
+        xSemaphoreGive(sntp_lock);
     }
 }
 
 bool wifi_init(void)
 {
+    sntp_lock = xSemaphoreCreateMutex();
+    if (!sntp_lock) {
+        return false;
+    }
     esp_err_t err = esp_netif_init();
     if (err == ESP_OK) {
         err = esp_event_loop_create_default();
@@ -208,6 +242,18 @@ bool wifi_init(void)
     }
     ready = true;
     return true;
+}
+
+void wifi_listen_less(bool less)
+{
+    if (ready) {
+        esp_err_t err =
+            esp_wifi_set_ps(less ? WIFI_PS_MAX_MODEM : WIFI_PS_MIN_MODEM);
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "can't change power saving: %s",
+                     esp_err_to_name(err));
+        }
+    }
 }
 
 /* ---- solis_platform_wifi_* ---- */
@@ -280,6 +326,7 @@ void solis_platform_wifi_connect(const char *ssid, const char *password)
     strncpy((char *)config.sta.password, password ? password : "",
             sizeof config.sta.password);
     config.sta.pmf_cfg.capable = true;
+    config.sta.listen_interval = LISTEN_INTERVAL;
     esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &config);
 
     portENTER_CRITICAL(&lock);

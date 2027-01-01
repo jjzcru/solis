@@ -5,11 +5,13 @@
  * screen, and writing the wrong register can cut them. So this driver reads,
  * and writes only two registers, both about interrupts (write_irq_reg refuses
  * any other): turning on the PWR button's interrupt flags, and clearing them.
+ * The one exception is power_off, which is meant to cut them.
  * Registers, as in Waveshare's 01_AXP2101 example:
  *
  *   0x00 STATUS1   bit 5: USB (VBUS) power good, bit 3: battery present
  *   0x01 STATUS2   bits 7..5: 001 charging, 010 discharging, 000 standby
  *   0x03 IC_TYPE   0x4A for the AXP2101
+ *   0x10 COMMON_CONFIG  bit 0: power off (written by power_off alone)
  *   0x41 INTEN2    interrupt enables; bit 3: PWR short press, bit 2: long press
  *   0x49 INTSTS2   the same flags, set by a press; written 1 to clear
  *   0xA4 BAT_PERCENT  the chip's fuel gauge, 0..100
@@ -29,6 +31,8 @@
 #define REG_STATUS1 0x00
 #define REG_STATUS2 0x01
 #define REG_IC_TYPE 0x03
+#define REG_COMMON_CONFIG 0x10
+#define COMMON_CONFIG_POWER_OFF (1 << 0)
 #define REG_INTEN2 0x41
 #define REG_INTSTS2 0x49
 #define PKEY_LONG (1 << 2) /* in INTEN2 and INTSTS2 */
@@ -47,7 +51,7 @@ static bool read_reg(uint8_t reg, uint8_t *value)
                                               TIMEOUT_MS) == ESP_OK;
 }
 
-/* The only writes this driver makes: to the interrupt enable and status
+/* The only writes this driver makes, but for power_off: to the interrupt enable and status
  * registers. Anything else is refused. */
 static bool write_irq_reg(uint8_t reg, uint8_t value)
 {
@@ -142,10 +146,28 @@ bool power_read(power_state_t *out)
     }
     out->usb_powered = (status1 >> 5) & 1;
     out->battery_present = (status1 >> 3) & 1;
-    out->charging = (status2 >> 5) == 0x01;
+    /* The direction bits alone aren't trusted: without USB there's nothing to
+     * charge from, whatever they say. */
+    out->charging = out->usb_powered && (status2 >> 5) == 0x01;
     if (out->battery_present && read_reg(REG_BAT_PERCENT, &percent) &&
         percent <= 100) {
         out->percent = percent;
     }
     return true;
+}
+
+void power_off(void)
+{
+    uint8_t config;
+    if (!read_reg(REG_COMMON_CONFIG, &config)) {
+        ESP_LOGE(TAG, "can't power off: the chip didn't answer");
+        return;
+    }
+    /* The other bits (a reset, what happens to the supplies) as they were. */
+    const uint8_t data[2] = {REG_COMMON_CONFIG,
+                             config | COMMON_CONFIG_POWER_OFF};
+    esp_err_t err = i2c_master_transmit(pmu, data, sizeof data, TIMEOUT_MS);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "can't power off: %s", esp_err_to_name(err));
+    }
 }

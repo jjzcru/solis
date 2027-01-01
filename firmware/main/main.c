@@ -1,11 +1,13 @@
 #include <stdarg.h>
 #include <stdio.h>
+#include <sys/time.h>
 #include <time.h>
 
 #include "bsp/esp-bsp.h"
 #include "esp_err.h"
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
+#include "esp_pm.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
@@ -71,10 +73,52 @@ void solis_platform_set_brightness(int percent)
     }
 }
 
+/* Saving power with the screen off. Held, this lock keeps the processor at full
+ * speed; released, ESP-IDF drops it to SLOW_MHZ whenever nothing is running, and
+ * back for work (Wi-Fi, a button). The chip never sleeps: that would stop the
+ * touch panel and the buttons waking it as they're read today. */
+#define FULL_MHZ CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ
+#define SLOW_MHZ 40 /* the crystal's own speed: the lowest with Wi-Fi on */
+static esp_pm_lock_handle_t full_speed;
+
+static void power_saving_init(void)
+{
+    const esp_pm_config_t config = {.max_freq_mhz = FULL_MHZ,
+                                    .min_freq_mhz = SLOW_MHZ,
+                                    .light_sleep_enable = false};
+    /* The lock first: there must be no moment at the slow speed in between. */
+    esp_err_t err =
+        esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "screen", &full_speed);
+    if (err == ESP_OK) {
+        err = esp_pm_lock_acquire(full_speed);
+    }
+    if (err == ESP_OK) {
+        err = esp_pm_configure(&config);
+    }
+    if (err != ESP_OK) {
+        ESP_LOGW("solis", "no power saving: %s", esp_err_to_name(err));
+    }
+}
+
 void solis_platform_set_screen_on(bool on)
 {
+    if (on == screen_on) {
+        return; /* the lock counts: each release must match an acquire */
+    }
     screen_on = on;
+    if (on && full_speed) {
+        esp_pm_lock_acquire(full_speed);
+    }
     bsp_display_brightness_set(on ? brightness_percent : 0);
+    wifi_listen_less(!on);
+    if (!on && full_speed) {
+        esp_pm_lock_release(full_speed);
+    }
+}
+
+void solis_platform_power_off(void)
+{
+    power_off();
 }
 
 void solis_platform_set_time_zone(const char *posix_tz)
@@ -83,13 +127,31 @@ void solis_platform_set_time_zone(const char *posix_tz)
     tzset();
 }
 
+void solis_platform_set_time_auto(bool on)
+{
+    wifi_set_time_auto(on);
+}
+
+void solis_platform_set_clock(int64_t epoch)
+{
+    const struct timeval now = {.tv_sec = (time_t)epoch};
+    settimeofday(&now, NULL);
+}
+
+bool solis_platform_clock(int64_t *epoch)
+{
+    /* It starts at 1970, until SNTP (wifi.c) or the user sets it; there's no RTC driver. */
+    *epoch = time(NULL);
+    return *epoch >= 1735689600; /* 2025-01-01 */
+}
+
 void solis_platform_status(solis_status_t *out)
 {
     time_t now = time(NULL);
     struct tm local;
     localtime_r(&now, &local);
-    /* Nothing sets the clock yet (no RTC driver or SNTP), so it starts at 1970. */
-    out->time_valid = local.tm_year + 1900 >= 2025;
+    int64_t epoch;
+    out->time_valid = solis_platform_clock(&epoch);
     out->hour = local.tm_hour;
     out->minute = local.tm_min;
     /* The AXP2101, read at most every 2 s: the status bar asks often, and each
@@ -107,6 +169,7 @@ void solis_platform_status(solis_status_t *out)
     }
     out->battery_percent = power.percent;
     out->charging = power.charging;
+    out->plugged = power.usb_powered;
     out->wifi_level = wifi_signal_bars();
 }
 
@@ -279,6 +342,7 @@ static void buttons_init(void)
 
 void app_main(void)
 {
+    power_saving_init();
     store_init(); /* before the UI: apps load their saved state when they open */
 
     if (!bsp_display_start()) {

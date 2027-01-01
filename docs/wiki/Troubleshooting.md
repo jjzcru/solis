@@ -21,7 +21,7 @@ Problems already met on this project, and their fixes.
 | `Could not open /dev/cu.usbmodem…, the port is busy` | A monitor (yours or an editor task) holds the port | Close it (`Ctrl+]`); `fw.sh` reports this before trying |
 | Flashing stuck at "Connecting…" | The chip isn't listening | Hold BOOT, power-cycle, release, flash, power-cycle |
 | Reboots with `A stack overflow in task esp_timer` | UI work in a driver callback (fixed for BOOT) | Queue it with `lv_async_call`; see [Architecture](Architecture.md#threading) |
-| The status bar clock shows `--:--` | Nothing sets the board's clock yet (no RTC driver or SNTP) | Expected for now |
+| The status bar clock shows `--:--` | The clock isn't set: it's lost when the watch powers off, and needs Wi-Fi to be set by itself | Connect Wi-Fi, or set it in Settings → General → Date & Time |
 | Face's pupils roll the wrong way when tilted | An x/y axis sign; one is still unverified | Flip that axis in `solis_platform_motion` (see [Motion and Buttons](Motion-and-Buttons.md)) |
 
 ## UI

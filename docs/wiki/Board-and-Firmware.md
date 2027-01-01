@@ -11,10 +11,10 @@
 | Display | CO5300, 466 × 466 AMOLED, QSPI | The screen | Through the BSP; brightness from Settings |
 | Touch | CST9217, I2C | Touch | Through the BSP |
 | Motion | QMI8658 accelerometer + gyroscope, I2C | Tilt, turns, knocks | Yes, see [Motion and Buttons](Motion-and-Buttons.md) |
-| Power | AXP2101, I2C 0x34 | Charging, battery level, PWR button | Battery level and charging (`firmware/main/power.c`; it writes only the interrupt flags); PWR button: clicks, through the chip's interrupt flags |
+| Power | AXP2101, I2C 0x34 | Charging, battery level, PWR button | Battery level and charging (`firmware/main/power.c`; it writes only the interrupt flags, and the power off bit when asked to); PWR button: clicks and long presses, through the chip's interrupt flags |
 | Real-time clock | Not named in the docs, I2C | Time while off | Not yet |
 | Audio | ES8311 (speaker out), ES7210 (2 mics in), I2S | Sound | Speaker: the chime, at the Settings volume (`firmware/main/sound.c`). Mics not yet |
-| Buttons | BOOT (GPIO0), PWR (AXP2101) | Input | Both. PWR turns the screen off and on; its interrupt flags are the power driver's only writes |
+| Buttons | BOOT (GPIO0), PWR (AXP2101) | Input | Both. PWR turns the screen off and on, and held, shows the power off screen |
 
 The BSP is `waveshare/esp32_s3_touch_amoled_1_75c` 3.0.1, pinned in `firmware/main/idf_component.yml` with `waveshare/qmi8658` and `espressif/button`. It covers display, touch, brightness, I2C, audio and SPIFFS; not the IMU, power chip, RTC or buttons. There's no vibration motor or SD slot.
 
@@ -31,6 +31,7 @@ See [Architecture](Architecture.md#startup). In short: `app_main` mounts NVS, st
 | `CONFIG_LV_USE_SNAPSHOT=y` | Recents cards. Without memory for one, the card shows the app's icon |
 | Montserrat 14, 16, 28, 48 | The only text fonts compiled in; `simulator/lv_conf.h` enables the same set. Icons have their own fonts |
 | `CONFIG_LWIP_IPV6_AUTOCONFIG=y` | A global IPv6 address, when the router announces one |
+| `CONFIG_PM_ENABLE=y` | Lets the processor slow down with the screen off. See [Battery and Power](Battery-and-Power.md#with-the-screen-off) |
 | Console on USB Serial/JTAG | Logs out of the USB-C port |
 
 `firmware/sdkconfig` is generated from the defaults and isn't committed. After changing `sdkconfig.defaults`, delete `firmware/sdkconfig` so the next build picks the change up.

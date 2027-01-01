@@ -8,7 +8,7 @@ Three test programs, in `simulator/`. They need no window, so they run on a Mac 
 
 | Test | Covers |
 | --- | --- |
-| `test_ui` | The real UI against a fake display and touchscreen: every navigation path and gesture, apps keeping state in the background, closing from every place, BOOT presses and their fallbacks, Counter saving to the store and Face reading it (with the mood by parity), opening and closing every registered app without leaking screens or timers, and tearing the UI down mid-transition and starting it again |
+| `test_ui` | The real UI against a fake display and touchscreen: every navigation path and gesture, apps keeping state in the background, closing from every place, BOOT presses and their fallbacks, Counter saving to the store and Face reading it (with the mood by parity), opening and closing every registered app without leaking screens or timers, the screen fading off and on, the battery's history, alert, charging screen and Low Power Mode, powering off, and tearing the UI down mid-transition and starting it again |
 | `test_face` | The Face model (`face_model.c`) without drawing: springs, tilt, flings, dizziness, surprise, blink rate, moods |
 | `test_store` | The store and its file: types, missing keys, name limits, small buffers, erase, namespaces, reloading from the file (including strings with tabs and newlines) |
 
@@ -58,7 +58,7 @@ Most C memory errors only show up as odd behaviour on the board. Run the tests w
 
 ```sh
 cd simulator
-cmake -G Ninja -B build-asan -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+cmake -G Ninja -B build-asan -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer" \
       -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
 cmake --build build-asan && ./build-asan/test_ui && ./build-asan/test_face && ./build-asan/test_store
 ```

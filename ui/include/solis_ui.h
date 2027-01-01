@@ -26,6 +26,7 @@ typedef enum {
 
 /* A hardware button was pressed. Call with the LVGL lock held.
  *   - A PWR click turns the screen off and on, like a phone's side button.
+ *     Holding it shows the power off screen (solis_power_off.h).
  *     Apps never see PWR.
  *   - While the screen is off, a BOOT press only turns it on.
  *   - Otherwise BOOT goes to the open app first (solis_app_t.button); if the app

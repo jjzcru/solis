@@ -29,6 +29,7 @@ The same UI code runs on the board, in a window on the Mac (with hot reload), an
 | [Storage](Storage.md) | `solis_store.h`: a key-value store shared between apps (NVS on the board) |
 | [Logging](Logging.md) | `SOLIS_LOGI` and friends, on the board and in the simulator |
 | [Motion and Buttons](Motion-and-Buttons.md) | The accelerometer and gyroscope in screen axes, and the BOOT button |
+| [Battery and Power](Battery-and-Power.md) | The battery page, alert and charging screen, Low Power Mode, what slows down with the screen off, powering off |
 | [Wi-Fi and Sound](Wi-Fi-and-Sound.md) | Joining networks, setup from a phone (the setup hotspot), network time, the speaker |
 
 ## 🛠 Working on it
@@ -48,7 +49,7 @@ The same UI code runs on the board, in a window on the Mac (with hot reload), an
 ## At a glance
 
 - **Launcher** modelled on ESP-Brookesia's Phone system, adapted to a round screen: a status bar over pages of app icons, apps that keep running in the background, edge gestures (up: home; up and hold: recents; right from the left edge: back), and recents cards with snapshots.
-- **Apps:** Face (eyes driven by the motion sensor, mood picked from Counter's saved count), Counter (taps, saved across reboots, also counts BOOT presses), About, and Settings (after ESP-Brookesia's: Wi-Fi with network time and setup from a phone, sound, brightness, time zone, device information).
+- **Apps:** Face (eyes driven by the motion sensor, mood picked from Counter's saved count), Counter (taps, saved across reboots, also counts BOOT presses), About, and Settings (after ESP-Brookesia's: Wi-Fi with network time and setup from a phone, sound, brightness, battery, [date and time](Date-and-Time.md), device information).
 - **Platform seam:** the UI reaches hardware only through `ui/include/solis_platform.h` and a few sibling headers (`solis_store.h`, `solis_log.h`), each implemented once for the board and once for the simulator.
 - **Tooling:** a Mac simulator with hot reload, headless tests, generated icon fonts, and the same tasks in the terminal, VS Code and Zed.
 

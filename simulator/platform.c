@@ -66,7 +66,26 @@ const char *solis_platform_version(void)
  * It's on LVGL's system layer, so it stays put when screens change. */
 static lv_obj_t *dimmer;
 
+static bool powered_off;
+
+void solis_platform_power_off(void)
+{
+    powered_off = true;
+    SOLIS_LOGI("sim", "power off");
+}
+
+bool sim_powered_off(void)
+{
+    return powered_off;
+}
+
 static bool screen_is_on = true;
+static int brightness_now;
+
+int sim_brightness(void)
+{
+    return brightness_now;
+}
 
 void solis_platform_set_screen_on(bool on)
 {
@@ -81,6 +100,7 @@ bool sim_screen_on(void)
 
 void solis_platform_set_brightness(int percent)
 {
+    brightness_now = percent;
     if (!lv_is_initialized()) {
         return;
     }
@@ -491,16 +511,138 @@ void solis_platform_network(solis_network_info_t *out)
     }
 }
 
+/* ---- battery: the C key plugs the charger in and out ----
+ *
+ * While plugged in it gains 1% every 2 s, up to full. */
+
+#define CHARGE_STEP_MS 2000
+
+static struct {
+    int percent;
+    bool plugged, charging;
+    bool key_was_down;
+    uint32_t stepped_at;
+} battery = {.percent = 80};
+
+static int64_t clock_ahead;
+static bool clock_set = true;
+
+void sim_battery(int percent, bool plugged, bool charging)
+{
+    battery.percent = percent;
+    battery.plugged = plugged;
+    battery.charging = charging;
+    battery.stepped_at = lv_tick_get();
+}
+
+void sim_clock(int64_t ahead_s, bool set)
+{
+    clock_ahead = ahead_s;
+    clock_set = set;
+}
+
+bool solis_platform_clock(int64_t *epoch)
+{
+    *epoch = time(NULL) + clock_ahead;
+    return clock_set;
+}
+
+void solis_platform_set_clock(int64_t epoch)
+{
+    clock_ahead = epoch - time(NULL);
+    clock_set = true;
+}
+
+static bool time_auto_now;
+
+void solis_platform_set_time_auto(bool on)
+{
+    time_auto_now = on;
+}
+
+bool sim_time_auto(void)
+{
+    return time_auto_now;
+}
+
+/* Looking up the time zone: a second, and no server. */
+static struct {
+    bool overridden, asked;
+    const char *city;
+    uint32_t asked_at;
+    int count;
+} zone;
+
+void sim_time_zone(const char *city)
+{
+    zone.overridden = true;
+    zone.city = city;
+}
+
+int sim_time_zone_lookups(void)
+{
+    return zone.count;
+}
+
+void solis_platform_time_zone_find(void)
+{
+    zone.asked = true;
+    zone.asked_at = lv_tick_get();
+    zone.count++;
+}
+
+solis_lookup_t solis_platform_time_zone_found(char *city, size_t size)
+{
+    city[0] = '\0';
+    if (!zone.asked) {
+        return SOLIS_LOOKUP_NONE;
+    }
+    if (lv_tick_elaps(zone.asked_at) < 1000) {
+        return SOLIS_LOOKUP_RUNNING;
+    }
+    if (zone.overridden) {
+        snprintf(city, size, "%s", zone.city ? zone.city : "");
+        return zone.city ? SOLIS_LOOKUP_FOUND : SOLIS_LOOKUP_FAILED;
+    }
+    char path[256];
+    ssize_t n = readlink("/etc/localtime", path, sizeof path - 1);
+    path[n > 0 ? n : 0] = '\0';
+    const char *name = strstr(path, "zoneinfo/");
+    if (!name) {
+        return SOLIS_LOOKUP_FAILED;
+    }
+    snprintf(city, size, "%s", name + strlen("zoneinfo/"));
+    return SOLIS_LOOKUP_FOUND;
+}
+
+void sim_battery_poll(void)
+{
+    bool down = sim_host_keys().cable;
+    if (down && !battery.key_was_down) {
+        sim_battery(battery.percent, !battery.plugged,
+                    !battery.plugged && battery.percent < 100);
+        SOLIS_LOGI("sim", "charger %s", battery.plugged ? "in" : "out");
+    }
+    battery.key_was_down = down;
+    if (battery.charging &&
+        lv_tick_elaps(battery.stepped_at) >= CHARGE_STEP_MS) {
+        battery.stepped_at = lv_tick_get();
+        battery.charging = ++battery.percent < 100;
+    }
+}
+
 void solis_platform_status(solis_status_t *out)
 {
-    time_t now = time(NULL);
+    int64_t epoch;
+    out->time_valid = solis_platform_clock(&epoch);
+    time_t now = (time_t)epoch;
     struct tm local;
     localtime_r(&now, &local);
-    out->time_valid = true;
     out->hour = local.tm_hour;
     out->minute = local.tm_min;
-    out->battery_percent = 80;
-    out->charging = false;
+    out->battery_percent = battery.percent;
+    out->charging = battery.charging;
+    out->plugged = battery.plugged;
     char ssid[SOLIS_WIFI_SSID_MAX + 1];
     solis_wifi_state_t state = solis_platform_wifi_state(ssid, sizeof ssid);
     out->wifi_level = state == SOLIS_WIFI_OFF         ? -1

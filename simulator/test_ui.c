@@ -6,8 +6,12 @@
 #include <time.h>
 
 #include "sim_platform.h"
+#include "solis_battery.h"
 #include "solis_launcher.h"
 #include "solis_screen.h"
+#include "solis_battery_alert.h"
+#include "solis_battery_charging.h"
+#include "solis_power_off.h"
 #include "solis_settings.h"
 #include "solis_store.h"
 #include "solis_ui.h"
@@ -81,6 +85,52 @@ static lv_obj_t *find_label(lv_obj_t *parent, const char *text)
 static int has_label(lv_obj_t *parent, const char *text)
 {
     return find_label(parent, text) != NULL;
+}
+
+/* Whether a label showing `text` can be seen: has_label finds hidden ones too. */
+static int shows(const char *text)
+{
+    lv_obj_t *label = find_label(lv_screen_active(), text);
+    return label && lv_obj_is_visible(label);
+}
+
+/* The status bar's clock: the label reading like "12:34" or "--:--". */
+static lv_obj_t *find_clock(lv_obj_t *parent)
+{
+    for (uint32_t i = 0; i < lv_obj_get_child_count(parent); i++) {
+        lv_obj_t *child = lv_obj_get_child(parent, (int32_t)i);
+        if (lv_obj_check_type(child, &lv_label_class)) {
+            const char *text = lv_label_get_text(child);
+            if (strlen(text) == 5 && text[2] == ':') {
+                return child;
+            }
+        }
+        lv_obj_t *found = find_clock(child);
+        if (found) {
+            return found;
+        }
+    }
+    return NULL;
+}
+
+/* The width of home's battery, whose number (maybe hidden) is `number`. */
+static int32_t battery_width(const char *number)
+{
+    lv_obj_t *label = find_label(lv_screen_active(), number);
+    return label ? lv_obj_get_width(lv_obj_get_parent(lv_obj_get_parent(label)))
+                 : 0;
+}
+
+/* Whether the clock is in the middle of the screen, give or take a pixel. */
+static int clock_centred(void)
+{
+    lv_obj_t *clock = find_clock(lv_screen_active());
+    if (!clock) {
+        return 0;
+    }
+    lv_area_t a;
+    lv_obj_get_coords(clock, &a);
+    return LV_ABS(a.x1 + a.x2 + 1 - SOLIS_SCREEN_SIZE) <= 2;
 }
 
 /* Taps the middle of the label showing `text`, like a finger would. */
@@ -167,6 +217,55 @@ static void tap_obj(lv_obj_t *obj)
     lv_area_t a;
     lv_obj_get_coords(obj, &a);
     tap((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2);
+}
+
+/* Taps the `nth` label (from 0) showing `text`: a caption and a row can share
+ * one. */
+static int nth_label(lv_obj_t *parent, const char *text, int *nth,
+                     lv_obj_t **out)
+{
+    for (uint32_t i = 0; i < lv_obj_get_child_count(parent); i++) {
+        lv_obj_t *child = lv_obj_get_child(parent, (int32_t)i);
+        if (lv_obj_check_type(child, &lv_label_class) &&
+            strcmp(lv_label_get_text(child), text) == 0 && (*nth)-- == 0) {
+            *out = child;
+            return 1;
+        }
+        if (nth_label(child, text, nth, out)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int tap_obj_named(const char *text, int nth)
+{
+    lv_obj_t *label;
+    if (!nth_label(lv_screen_active(), text, &nth, &label)) {
+        return 0;
+    }
+    lv_obj_scroll_to_view_recursive(label, LV_ANIM_OFF);
+    run_ms(50);
+    tap_obj(label);
+    return 1;
+}
+
+/* Turns the switch beside the `nth` label showing `text`. */
+static int flip_switch(const char *text, int nth)
+{
+    lv_obj_t *label;
+    if (!nth_label(lv_screen_active(), text, &nth, &label)) {
+        return 0;
+    }
+    lv_obj_t *toggle = find_class(lv_obj_get_parent(label), &lv_switch_class);
+    if (!toggle) {
+        return 0;
+    }
+    lv_obj_scroll_to_view_recursive(toggle, LV_ANIM_OFF);
+    run_ms(50);
+    tap_obj(toggle);
+    run_ms(1000); /* and the page redraws */
+    return 1;
 }
 
 /* Types a password on the join page and presses the keyboard's check key. */
@@ -403,6 +502,14 @@ int main(void)
     settle();
     uint32_t layer_children = lv_obj_get_child_count(lv_layer_sys());
     solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    /* It fades out first, and counts as off meanwhile. */
+    const int full = sim_brightness();
+    CHECK(!solis_screen_is_on() && sim_screen_on());
+    run_ms(SOLIS_SCREEN_FADE_OUT_MS / 2);
+    /* Halfway to the eye is well under half the light. */
+    CHECK(sim_brightness() < full / 2 && sim_brightness() > 1 &&
+          sim_screen_on());
+    run_ms(SOLIS_SCREEN_FADE_OUT_MS);
     CHECK(!solis_screen_is_on() && !sim_screen_on());
     CHECK(!lv_display_is_invalidation_enabled(NULL));
     CHECK(solis_launcher_current() == &about_app);
@@ -417,8 +524,12 @@ int main(void)
     /* A PWR click turns it off and the next one on again. */
     solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
     CHECK(!solis_screen_is_on());
+    run_ms(SOLIS_SCREEN_FADE_OUT_MS / 2); /* in the middle of the fade */
     solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
     CHECK(solis_screen_is_on());
+    settle();
+    CHECK(sim_screen_on() && sim_brightness() == full);
+    CHECK(lv_display_is_invalidation_enabled(NULL));
     CHECK(solis_launcher_current() == &about_app);
     solis_launcher_close_all();
     settle();
@@ -443,7 +554,7 @@ int main(void)
     solis_launcher_open(&face_app);
     settle();
     solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
-    run_ms(100);
+    run_ms(SOLIS_SCREEN_FADE_OUT_MS + 100);
     uint32_t flushes_off = flushes;
     run_ms(2000);
     CHECK(flushes == flushes_off);
@@ -467,14 +578,14 @@ int main(void)
     solis_launcher_close_all();
     settle();
 
-    /* The timeout: chosen in Display, saved, and the screen turns off after that
+    /* The timeout: chosen in Battery (Auto-lock), saved, and the screen turns off after that
      * long without a touch or a press... */
     solis_launcher_open(&settings_app);
     settle();
-    CHECK(tap_text("Display & brightness"));
+    CHECK(tap_text("Battery"));
     settle();
     CHECK(has_label(lv_screen_active(), "Never")); /* as the tests set it */
-    CHECK(tap_text("Turn off after"));
+    CHECK(tap_text("Auto-lock"));
     settle();
     CHECK(tap_text("15 seconds"));
     settle();
@@ -572,6 +683,7 @@ int main(void)
     solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
     CHECK(tap_text("Counter"));
     settle();
+    run_ms(SOLIS_SCREEN_FADE_OUT_MS + 100);
     CHECK(!solis_screen_is_on() && !sim_screen_on());
     CHECK(solis_launcher_current() == NULL);
     /* The buttons still wake it. */
@@ -621,7 +733,6 @@ int main(void)
     CHECK(solis_launcher_current() == &settings_app);
     CHECK(has_label(lv_screen_active(), "Display & brightness"));
     CHECK(has_label(lv_screen_active(), "70%")); /* the default brightness */
-    CHECK(has_label(lv_screen_active(), "UTC"));
     /* ...a section opens as a page, and back returns to the list, inside the app. */
     CHECK(tap_text("Display & brightness"));
     settle();
@@ -629,7 +740,7 @@ int main(void)
     swipe_back();
     settle();
     CHECK(solis_launcher_current() == &settings_app);
-    CHECK(has_label(lv_screen_active(), "Time zone"));
+    CHECK(has_label(lv_screen_active(), "General"));
     CHECK(!has_label(lv_screen_active(), "Screen brightness"));
     /* Pages scroll wherever the drag starts, including on rows that are only
      * text (My device's), not just on rows you can tap. */
@@ -651,7 +762,12 @@ int main(void)
     settle();
 
     /* Choosing a time zone applies it, saves it, and the list shows it. */
-    CHECK(tap_text("Time zone"));
+    CHECK(tap_text("General"));
+    settle();
+    CHECK(tap_text("Date & Time"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "UTC"));
+    CHECK(tap_obj_named("Time zone", 1));
     settle();
     CHECK(tap_text("Japan"));
     settle();
@@ -694,7 +810,14 @@ int main(void)
     int32_t stored = 0;
     CHECK(solis_store_get_i32(SOLIS_SETTINGS_NS, "brightness", &stored) &&
           stored == 40);
-    /* Back from the list leaves the app. */
+    /* Back goes up a page at a time; from the list, out of the app. */
+    swipe_back();
+    settle();
+    CHECK(has_label(lv_screen_active(), "Date & Time") &&
+          !has_label(lv_screen_active(), "24-Hour Time"));
+    swipe_back();
+    settle();
+    CHECK(has_label(lv_screen_active(), "My device"));
     swipe_back();
     settle();
     CHECK(solis_launcher_current() == NULL);
@@ -1007,6 +1130,130 @@ int main(void)
     solis_launcher_close_all();
     settle();
 
+    /* Battery. Unplugging shows everywhere at once: My device went on saying
+     * "charging" until it was opened again. */
+    sim_battery(35, true, true);
+    run_ms(SOLIS_BATTERY_CHARGING_MS + 1500); /* the charging screen */
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("My device"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "35%, charging"));
+    sim_battery(35, false, false);
+    run_ms(1000);
+    CHECK(has_label(lv_screen_active(), "35%"));
+    CHECK(!has_label(lv_screen_active(), "35%, charging"));
+    swipe_back();
+    settle();
+    CHECK(tap_text("Battery"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "On battery"));
+    /* That charge added nothing, so it isn't the last charge. */
+    run_ms(1000);
+    CHECK(has_label(lv_screen_active(), "None recorded yet"));
+    /* A charge lasts until the cable is out, even once full... */
+    sim_battery(35, true, true);
+    run_ms(2000);
+    CHECK(has_label(lv_screen_active(), "Charging"));
+    sim_battery(100, true, false);
+    run_ms(2000);
+    CHECK(has_label(lv_screen_active(), "Fully charged"));
+    CHECK(has_label(lv_screen_active(), "None recorded yet"));
+    sim_battery(100, false, false);
+    run_ms(2000);
+    CHECK(has_label(lv_screen_active(), "On battery"));
+    CHECK(has_label(lv_screen_active(), "Last charged to 100%"));
+    CHECK(has_label(lv_screen_active(), "+65%, Just now"));
+    /* ...and its age moves on while the page is open. */
+    run_ms(2 * 60 * 60 * 1000);
+    CHECK(has_label(lv_screen_active(), "+65%, 2 h ago"));
+    /* Usage per hour: two hours ago it charged; nothing used since. */
+    solis_battery_hour_t hours[SOLIS_BATTERY_HOURS];
+    const int newest = SOLIS_BATTERY_HOURS - 1;
+    solis_battery_hours(hours);
+    CHECK(hours[newest].on_battery && !hours[newest].on_charger);
+    CHECK(hours[newest].used == 0);
+    CHECK(hours[newest - 2].on_charger);
+    CHECK(!hours[0].on_battery && !hours[0].on_charger); /* not known */
+    /* Drops add up within the hour; the gauge wavering doesn't. */
+    sim_battery(90, false, false);
+    run_ms(15 * 60 * 1000);
+    for (int i = 0; i < 5; i++) {
+        sim_battery(91, false, false);
+        run_ms(1000);
+        sim_battery(90, false, false);
+        run_ms(1000);
+    }
+    sim_battery(84, false, false);
+    run_ms(15 * 60 * 1000);
+    solis_battery_hours(hours);
+    CHECK(hours[newest].used == 16);
+    CHECK(has_label(lv_screen_active(), "16%"));
+    CHECK(has_label(lv_screen_active(), "16% used"));
+    /* The level, each quarter of an hour. */
+    solis_battery_level_t levels[SOLIS_BATTERY_LEVELS];
+    const int latest = SOLIS_BATTERY_LEVELS - 1;
+    solis_battery_levels(levels);
+    CHECK(has_label(lv_screen_active(), "Battery level"));
+    CHECK(levels[latest].percent == 84 && !levels[latest].on_charger);
+    CHECK(levels[latest - 4].percent == 100);
+    CHECK(levels[0].percent == -1);
+    /* A failed read changes nothing. */
+    sim_battery(-1, false, false);
+    run_ms(2000);
+    CHECK(has_label(lv_screen_active(), "No battery"));
+    solis_battery_hours(hours);
+    CHECK(hours[newest].used == 16);
+    sim_battery(84, false, false);
+    run_ms(1000);
+
+    /* Battery percentage: off by default, saved, and it puts the number in
+     * the battery in home's status bar. */
+    CHECK(!solis_settings_battery_percentage());
+    solis_launcher_home();
+    settle();
+    CHECK(!shows("84"));
+    CHECK(!shows(SOLIS_ICON_LIGHTNING_FILL));
+    int32_t width = battery_width("84");
+    CHECK(width > 0);
+    sim_battery(84, true, true);
+    run_ms(1500);
+    CHECK(!shows("84") && shows(SOLIS_ICON_LIGHTNING_FILL));
+    CHECK(battery_width("84") == width);
+    sim_battery(84, false, false);
+    run_ms(1500);
+    solis_launcher_open(&settings_app);
+    settle();
+    lv_obj_t *percentage = find_class(lv_screen_active(), &lv_switch_class);
+    CHECK(percentage);
+    lv_obj_scroll_to_view_recursive(percentage, LV_ANIM_OFF);
+    run_ms(50);
+    tap_obj(percentage);
+    settle();
+    int32_t percentage_saved = 0;
+    CHECK(solis_settings_battery_percentage());
+    CHECK(
+        solis_store_get_i32(SOLIS_SETTINGS_NS, "batt_pct", &percentage_saved) &&
+        percentage_saved == 1);
+    solis_launcher_close_all();
+    settle();
+    CHECK(shows("84") && battery_width("84") == width);
+    CHECK(!shows(SOLIS_ICON_LIGHTNING_FILL));
+    sim_battery(84, true, true);
+    run_ms(1500);
+    CHECK(shows("84") && shows(SOLIS_ICON_LIGHTNING_FILL));
+    /* The battery takes the same space with a number, a bolt, or neither. */
+    CHECK(battery_width("84") == width);
+    /* The clock stays in the middle, whatever is beside it. */
+    CHECK(clock_centred());
+    sim_battery(-1, false, false);
+    run_ms(1500);
+    CHECK(!shows("84") && !shows(SOLIS_ICON_LIGHTNING_FILL));
+    CHECK(clock_centred());
+    sim_battery(84, false, false);
+    run_ms(1500);
+    CHECK(shows("84") && !shows(SOLIS_ICON_LIGHTNING_FILL));
+
     /* The UI can be torn down and started again (the simulator's hot reload does this),
      * even mid-transition, leaving nothing of its own behind. */
     solis_launcher_open(&counter_app);
@@ -1027,7 +1274,8 @@ int main(void)
     CHECK(sim_screen_on() && lv_display_is_invalidation_enabled(NULL));
     CHECK(timer_count() ==
           timers_at_home -
-              2); /* the status bar's and the screen timeout's are gone too */
+              3); /* the status bar's, the screen timeout's and the battery's
+                     are gone too */
     CHECK(!solis_launcher_is_running(&counter_app));
     CHECK(!solis_launcher_is_running(&about_app));
     CHECK(solis_store_set_i32(SOLIS_SETTINGS_NS, "brightness",
@@ -1035,9 +1283,29 @@ int main(void)
     solis_platform_wifi_enable(false); /* as after a reboot */
     solis_platform_set_volume(100);
     CHECK(solis_store_set_i32(SOLIS_SETTINGS_NS, "volume", 25));
+    /* An hour later, and the clock isn't set until the network sets it. */
+    sim_clock(60 * 60, false);
+    sim_battery(60, false, false);
     solis_ui_init();
     settle();
     run_ms(1500);
+    /* Until then the last charge has no age, and the history starts again... */
+    solis_battery_charge_t charged;
+    CHECK(solis_battery_last_charge(&charged));
+    CHECK(charged.from == 35 && charged.to == 100 && charged.age_s == -1);
+    solis_battery_hours(hours);
+    CHECK(hours[newest].on_battery && hours[newest].used == 0);
+    CHECK(!hours[newest - 1].on_battery && !hours[newest - 1].on_charger);
+    /* ...then the saved history goes back in its place, with its gap. */
+    sim_clock(60 * 60, true);
+    run_ms(1500);
+    CHECK(solis_battery_last_charge(&charged) && charged.age_s >= 60 * 60);
+    solis_battery_hours(hours);
+    CHECK(hours[newest].used == 0 && hours[newest - 1].used == 16);
+    solis_battery_levels(levels);
+    CHECK(levels[latest].percent == 60 && levels[latest - 1].percent == -1);
+    CHECK(levels[latest - 4].percent == 84 || levels[latest - 5].percent == 84);
+    CHECK(solis_settings_battery_percentage());
     /* Wi-Fi comes back on by itself and rejoins the saved network. */
     CHECK(solis_platform_wifi_state(ssid, sizeof ssid) ==
               SOLIS_WIFI_CONNECTED &&
@@ -1052,6 +1320,444 @@ int main(void)
     CHECK(tap_text("Counter"));
     settle();
     CHECK(solis_launcher_current() == &counter_app);
+    solis_launcher_close_all();
+    settle();
+
+    /* The low battery alert: on the way down past 20%, over whatever shows. */
+    solis_settings_set_brightness(60, true);
+    const uint32_t top_children = lv_obj_get_child_count(lv_layer_top());
+    sim_battery(21, false, false);
+    run_ms(1500);
+    CHECK(!solis_battery_alert_visible());
+    sim_battery(20, false, false);
+    run_ms(1500);
+    CHECK(solis_battery_alert_visible());
+    CHECK(has_label(lv_layer_top(), "20% of battery remaining"));
+    /* It catches every touch: the app under it doesn't open. */
+    CHECK(tap_text("Counter"));
+    settle();
+    CHECK(solis_launcher_current() == NULL);
+    tap_obj(find_label(lv_layer_top(), "Close"));
+    settle();
+    CHECK(!solis_battery_alert_visible());
+    CHECK(lv_obj_get_child_count(lv_layer_top()) == top_children);
+    CHECK(!solis_settings_low_power());
+    /* Once: not again as the gauge wavers, or as it goes on down... */
+    sim_battery(21, false, false);
+    run_ms(1500);
+    sim_battery(19, false, false);
+    run_ms(1500);
+    CHECK(!solis_battery_alert_visible());
+    /* ...until 10%. It lights a dark screen, which goes dark again even with
+     * Auto-lock at Never, and the alert is still there on waking. */
+    CHECK(solis_settings_screen_timeout() == 0);
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    CHECK(!solis_screen_is_on());
+    sim_battery(10, false, false);
+    run_ms(1500);
+    CHECK(solis_battery_alert_visible() && solis_screen_is_on());
+    run_ms(SOLIS_BATTERY_ALERT_LIT_MS + 500);
+    CHECK(solis_battery_alert_visible() && !solis_screen_is_on());
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    run_ms(SOLIS_BATTERY_ALERT_LIT_MS * 2); /* woken by hand: stays on */
+    CHECK(solis_screen_is_on());
+    /* Its button turns on Low Power Mode: half as bright, the screen off after
+     * 15 s, and both choices kept. */
+    CHECK(sim_brightness() == 60);
+    tap_obj(find_label(lv_layer_top(), "Low Power Mode"));
+    settle();
+    int32_t low_power_saved = 0;
+    CHECK(!solis_battery_alert_visible() && solis_settings_low_power());
+    CHECK(solis_store_get_i32(SOLIS_SETTINGS_NS, "low_power",
+                              &low_power_saved) &&
+          low_power_saved == 1);
+    CHECK(sim_brightness() == 30 && solis_settings_brightness() == 60);
+    run_ms(16000);
+    CHECK(!solis_screen_is_on() && solis_settings_screen_timeout() == 0);
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    /* A charge turns it off at 80%, and not before. */
+    sim_battery(79, true, true);
+    run_ms(1500);
+    CHECK(solis_settings_low_power());
+    sim_battery(80, true, true);
+    run_ms(1500);
+    CHECK(!solis_settings_low_power() && sim_brightness() == 60);
+    /* Turned on above that, it stays on. */
+    solis_settings_set_low_power(true);
+    sim_battery(85, true, true);
+    run_ms(1500);
+    CHECK(solis_settings_low_power());
+    solis_settings_set_low_power(false);
+    /* After a charge the alert comes again; 10% and 20% passed at once is one
+     * alert. BOOT closes it and does nothing else, and so does the charger. */
+    sim_battery(25, false, false);
+    run_ms(1500);
+    sim_battery(8, false, false);
+    run_ms(1500);
+    CHECK(has_label(lv_layer_top(), "8% of battery remaining"));
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_DOUBLE);
+    settle();
+    CHECK(!solis_battery_alert_visible() && !solis_launcher_recents_visible());
+    sim_battery(25, true, true);
+    run_ms(1500);
+    sim_battery(25, false, false);
+    run_ms(1500);
+    sim_battery(20, false, false);
+    run_ms(1500);
+    CHECK(solis_battery_alert_visible());
+    sim_battery(20, true, true);
+    run_ms(1500);
+    CHECK(!solis_battery_alert_visible());
+    /* Unplugged while already low: nothing new to say. */
+    sim_battery(20, false, false);
+    run_ms(1500);
+    CHECK(!solis_battery_alert_visible());
+
+    /* Tapping a bar shows its time and value; again, and it's back. */
+    sim_battery(84, true, true); /* a new slot of known values to look at */
+    run_ms(1500);
+    sim_battery(84, false, false);
+    run_ms(SOLIS_BATTERY_SLOT_S * 1000);
+    sim_battery(77, false, false);
+    run_ms(1500);
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("Battery"));
+    settle();
+    lv_obj_t *levels_card =
+        lv_obj_get_parent(find_label(lv_screen_active(), "Battery level"));
+    lv_obj_t *level_bars = lv_obj_get_child(levels_card, 2);
+    lv_obj_t *picked = lv_obj_get_child(levels_card, 1);
+    lv_obj_scroll_to_view_recursive(level_bars, LV_ANIM_OFF);
+    run_ms(50);
+    lv_area_t bars;
+    lv_obj_get_coords(level_bars, &bars);
+    CHECK(strcmp(lv_label_get_text(picked), "") == 0);
+    const int32_t middle = (bars.y1 + bars.y2) / 2;
+    tap(bars.x2 - 3, middle); /* the newest */
+    CHECK(strstr(lv_label_get_text(picked), "-now, 77%"));
+    /* Sliding moves it along; the quarter of an hour before was at 84%. */
+    drag((lv_point_t){bars.x2 - 40, middle}, 28, 0, 0);
+    CHECK(strstr(lv_label_get_text(picked), ", 84%"));
+    tap(bars.x2 - 12, middle);
+    CHECK(strcmp(lv_label_get_text(picked), "") == 0);
+    /* An hour of use: what was used in it, in place of the total. */
+    lv_obj_t *use_card =
+        lv_obj_get_parent(find_label(lv_screen_active(), "Usage per hour"));
+    lv_obj_t *use = lv_obj_get_child(use_card, 1);
+    lv_obj_t *use_bars = lv_obj_get_child(use_card, -1);
+    lv_obj_scroll_to_view_recursive(use_card, LV_ANIM_OFF);
+    run_ms(50);
+    lv_obj_get_coords(use_bars, &bars);
+    CHECK(strstr(lv_label_get_text(use), "% used"));
+    tap(bars.x2 - 10, (bars.y1 + bars.y2) / 2);
+    CHECK(strstr(lv_label_get_text(use), "-now, "));
+    /* Leaving the page forgets it. */
+    swipe_back();
+    settle();
+    CHECK(tap_text("Battery"));
+    settle();
+    use_card =
+        lv_obj_get_parent(find_label(lv_screen_active(), "Usage per hour"));
+    CHECK(strstr(lv_label_get_text(lv_obj_get_child(use_card, 1)), "% used"));
+    /* Its switch for Low Power Mode, and Auto-lock showing what's in force. */
+    solis_settings_set_low_power(true);
+    run_ms(1000);
+    CHECK(has_label(lv_screen_active(), "15 seconds"));
+    solis_settings_set_low_power(false);
+    run_ms(1000);
+    CHECK(has_label(lv_screen_active(), "Never"));
+    solis_launcher_close_all();
+    settle();
+    sim_battery(15, false, false); /* an alert showing when it's torn down */
+    run_ms(1500);
+    CHECK(solis_battery_alert_visible());
+    solis_battery_alert_close();
+
+    /* The charging screen: when the cable goes in, for a moment. */
+    sim_battery(30, true, true);
+    run_ms(1500);
+    CHECK(solis_battery_charging_visible());
+    CHECK(has_label(lv_layer_top(), "30%"));
+    run_ms(SOLIS_BATTERY_CHARGING_MS);
+    CHECK(!solis_battery_charging_visible() && solis_screen_is_on());
+    sim_battery(31, true, true); /* still in: nothing new */
+    run_ms(1500);
+    CHECK(!solis_battery_charging_visible());
+    /* A touch closes it, and goes no further. */
+    sim_battery(31, false, false);
+    run_ms(1500);
+    sim_battery(31, true, true);
+    run_ms(1100);
+    CHECK(solis_battery_charging_visible());
+    CHECK(tap_text("Counter"));
+    settle();
+    CHECK(!solis_battery_charging_visible());
+    CHECK(solis_launcher_current() == NULL);
+    /* On a dark screen it fades in dimly, then back to black; it only closes
+     * once it's dark, so what's under it is never seen. */
+    const int chosen = sim_brightness();
+    sim_battery(31, false, false);
+    run_ms(1500);
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    run_ms(SOLIS_SCREEN_FADE_OUT_MS + 100);
+    CHECK(!sim_screen_on());
+    sim_battery(31, true, true);
+    while (!solis_battery_charging_visible()) {
+        run_ms(50);
+    }
+    run_ms(SOLIS_SCREEN_FADE_GLANCE_MS + 100);
+    CHECK(sim_screen_on());
+    CHECK(sim_brightness() > 1 && sim_brightness() < chosen / 2);
+    while (solis_battery_charging_visible()) {
+        run_ms(50);
+        CHECK(solis_battery_charging_visible() || !sim_screen_on());
+    }
+    CHECK(!solis_screen_is_on());
+    /* Woken meanwhile, it fades up the rest of the way and stays on: by raising
+     * the watch, by PWR (which doesn't turn it off), or by a touch. */
+    for (int way = 0; way < 3; way++) {
+        sim_battery(31, false, false);
+        run_ms(1500);
+        solis_screen_set_on(false);
+        run_ms(SOLIS_SCREEN_FADE_OUT_MS + 100);
+        sim_battery(31, true, true);
+        while (!solis_battery_charging_visible()) {
+            run_ms(50);
+        }
+        run_ms(SOLIS_SCREEN_FADE_GLANCE_MS + 100);
+        CHECK(sim_brightness() < chosen);
+        if (way == 0) {
+            const solis_motion_t down = {.ax = 1.0f}, up = {.az = 1.0f};
+            sim_motion_override(&down);
+            run_ms(300);
+            sim_motion_override(&up);
+            run_ms(400);
+            sim_motion_override(NULL);
+        } else if (way == 1) {
+            solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+        } else {
+            tap(SOLIS_SCREEN_SIZE / 2, SOLIS_SCREEN_SIZE / 2);
+        }
+        run_ms(SOLIS_SCREEN_FADE_GLANCE_MS + 200);
+        CHECK(solis_screen_is_on() && sim_brightness() == chosen);
+        run_ms(SOLIS_BATTERY_CHARGING_MS);
+        CHECK(solis_screen_is_on() && !solis_battery_charging_visible());
+        CHECK(solis_launcher_current() == NULL);
+    }
+
+    /* Time left: from what was used off the charger, once there's enough. */
+    sim_battery(90, true, true);
+    run_ms(9 * 60 * 60 * 1000); /* everything before is out of the window */
+    CHECK(solis_battery_left() == -1);
+    sim_battery(90, false, false);
+    run_ms(SOLIS_BATTERY_SLOT_S * 1000);
+    CHECK(solis_battery_left() == -1); /* nothing used yet */
+    for (int i = 1; i <= 8; i++) {     /* 5% each quarter of an hour */
+        sim_battery(90 - 5 * i, false, false);
+        run_ms(SOLIS_BATTERY_SLOT_S * 1000);
+    }
+    /* 50% at 20% an hour: two and a half hours, give or take. */
+    CHECK(LV_ABS(solis_battery_left() - 9000) < 1500);
+    solis_launcher_open(&settings_app);
+    settle();
+    if (!has_label(lv_screen_active(), "Battery level")) {
+        CHECK(tap_text("Battery"));
+        settle();
+    }
+    CHECK(has_label(lv_screen_active(), "About 2 h left") ||
+          has_label(lv_screen_active(), "About 3 h left"));
+    solis_launcher_close_all();
+    settle();
+
+    /* Low Power Mode pauses raise to wake. */
+    CHECK(solis_settings_raise_to_wake());
+    const solis_motion_t arm_down = {.ax = 1.0f}, looked_at = {.az = 1.0f};
+    for (int low = 1; low >= 0; low--) {
+        solis_settings_set_low_power(low);
+        solis_screen_set_on(false);
+        sim_motion_override(&arm_down);
+        run_ms(500);
+        sim_motion_override(&looked_at);
+        run_ms(1000);
+        CHECK(solis_screen_is_on() == !low);
+    }
+    sim_motion_override(NULL);
+
+    /* Holding PWR: the power off screen, from a dark screen too. */
+    solis_screen_set_on(false);
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_LONG);
+    settle();
+    CHECK(solis_power_off_visible() && solis_screen_is_on());
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK); /* cancels, only */
+    CHECK(!solis_power_off_visible() && solis_screen_is_on());
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_LONG);
+    settle();
+    lv_obj_t *cancel = find_label(lv_layer_top(), SOLIS_ICON_X);
+    CHECK(cancel);
+    tap_obj(cancel);
+    settle();
+    CHECK(!solis_power_off_visible());
+    /* A tap at the far end, or a slide that stops short, does nothing. */
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_LONG);
+    settle();
+    lv_obj_t *slider = find_class(lv_layer_top(), &lv_slider_class);
+    CHECK(slider);
+    lv_area_t groove;
+    lv_obj_get_coords(slider, &groove);
+    const int32_t across = (groove.y1 + groove.y2) / 2;
+    const lv_point_t knob = {groove.x1 + 36, across};
+    tap(groove.x2 - 20, across);
+    settle();
+    CHECK(!sim_powered_off() && lv_slider_get_value(slider) == 0);
+    drag(knob, 130, 0, 0);
+    run_ms(1000);
+    CHECK(!sim_powered_off() && lv_slider_get_value(slider) == 0);
+    /* All the way does; and it says so if the power stays on. */
+    drag(knob, 240, 0, 0);
+    CHECK(sim_powered_off());
+    CHECK(has_label(lv_layer_top(), "Powering off..."));
+    run_ms(SOLIS_POWER_OFF_WAIT_MS + 100);
+    CHECK(!has_label(lv_layer_top(), "Powering off..."));
+    CHECK(solis_power_off_visible());
+
+    solis_power_off_close();
+
+    /* Date & Time. The clock reads as chosen, everywhere. */
+    solis_screen_set_on(true);
+    sim_battery(60, false, false);
+    solis_launcher_close_all();
+    solis_settings_set_time_zone(0); /* UTC */
+    solis_platform_set_clock(1798753260); /* 2026-12-31 21:41 UTC */
+    run_ms(1500);
+    CHECK(has_label(lv_screen_active(), "21:41"));
+    char clock_text[16];
+    solis_settings_set_24_hour(false);
+    CHECK(!strcmp(solis_settings_format_time(0, 5, true, clock_text, 16),
+                  "12:05 AM"));
+    CHECK(!strcmp(solis_settings_format_time(12, 0, true, clock_text, 16),
+                  "12:00 PM"));
+    solis_settings_set_24_hour(true);
+    solis_launcher_open(&settings_app);
+    settle();
+    while (!has_label(lv_screen_active(), "My device")) {
+        swipe_back();
+        settle();
+    }
+    CHECK(tap_text("General"));
+    settle();
+    CHECK(tap_text("Date & Time"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "31 Dec, 21:41"));
+    CHECK(flip_switch("24-Hour Time", 0));
+    CHECK(!solis_settings_24_hour());
+    CHECK(has_label(lv_screen_active(), "31 Dec, 9:41 PM"));
+    solis_launcher_home();
+    run_ms(1500);
+    CHECK(has_label(lv_screen_active(), "9:41"));
+    solis_launcher_open(&settings_app);
+    settle();
+    /* Set by hand: only once it isn't automatic. */
+    CHECK(solis_settings_time_auto() && sim_time_auto());
+    CHECK(tap_text("Now"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "24-Hour Time"));
+    CHECK(flip_switch("Set automatically", 0));
+    CHECK(!solis_settings_time_auto() && !sim_time_auto());
+    CHECK(tap_text("Now"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Set"));
+    /* The wheels: 12 AM on 31 February 2028, which is the 29th. */
+    lv_obj_t *wheel[6];
+    int wheels_found = 0;
+    lv_obj_t *set_list =
+        lv_obj_get_parent(lv_obj_get_parent(lv_obj_get_parent(
+            find_label(lv_screen_active(), "Set"))));
+    for (int c = 0; c < 2; c++) {
+        lv_obj_t *wheel_row = lv_obj_get_child(set_list, c);
+        CHECK(lv_obj_get_child_count(wheel_row) == 3);
+        for (int i = 0; i < 3; i++) {
+            wheel[wheels_found++] = lv_obj_get_child(wheel_row, i);
+        }
+    }
+    CHECK(lv_roller_get_selected(wheel[0]) == 9); /* it opens at the time now */
+    CHECK(lv_roller_get_selected(wheel[1]) == 41);
+    CHECK(lv_roller_get_selected(wheel[2]) == 1);
+    const uint32_t picked_time[] = {0, 7, 0, 30, 1, 3};
+    for (int i = 0; i < 6; i++) {
+        lv_roller_set_selected(wheel[i], picked_time[i], LV_ANIM_OFF);
+    }
+    CHECK(tap_text("Set"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "29 Feb, 12:07 AM"));
+    int64_t set_to;
+    CHECK(solis_platform_clock(&set_to) && set_to / 60 == 1835395620 / 60);
+    CHECK(flip_switch("Set automatically", 0));
+    CHECK(solis_settings_time_auto() && sim_time_auto());
+
+    /* Any city, by region. */
+    CHECK(tap_obj_named("Time zone", 1));
+    settle();
+    CHECK(tap_text("America"));
+    settle();
+    CHECK(tap_text("New York"));
+    settle();
+    CHECK(strcmp(solis_settings_city(), "America/New_York") == 0);
+    CHECK(strcmp(getenv("TZ"), "EST5EDT,M3.2.0,M11.1.0") == 0);
+    CHECK(has_label(lv_screen_active(), "New York"));
+    CHECK(has_label(lv_screen_active(), "28 Feb, 7:07 PM"));
+    swipe_back();
+    settle();
+
+    /* Found by itself: off at first, and it asks nobody until turned on. */
+    CHECK(!solis_settings_time_zone_auto() && sim_time_zone_lookups() == 0);
+    solis_settings_set_wifi_enabled(false);
+    sim_time_zone("America/Panama");
+    CHECK(flip_switch("Set automatically", 1));
+    CHECK(solis_settings_time_zone_state() == SOLIS_ZONE_NO_WIFI);
+    run_ms(5000);
+    CHECK(sim_time_zone_lookups() == 0);
+    solis_settings_set_wifi_enabled(true); /* rejoins the saved network */
+    run_ms(6000);
+    CHECK(sim_time_zone_lookups() == 1);
+    CHECK(solis_settings_time_zone_state() == SOLIS_ZONE_SET);
+    CHECK(strcmp(getenv("TZ"), "EST5") == 0);
+    CHECK(has_label(lv_screen_active(), "Panama"));
+    CHECK(tap_obj_named("Time zone", 1)); /* not by hand meanwhile */
+    settle();
+    CHECK(has_label(lv_screen_active(), "24-Hour Time"));
+    /* Again once a day; a failure, or nonsense, changes nothing and is tried
+     * again sooner. */
+    sim_time_zone("<html>");
+    run_ms(SOLIS_ZONE_AGAIN_MS + 3000);
+    CHECK(sim_time_zone_lookups() == 2);
+    CHECK(solis_settings_time_zone_state() == SOLIS_ZONE_FAILED);
+    CHECK(strcmp(solis_settings_city(), "America/Panama") == 0);
+    sim_time_zone("Europe/Madrid");
+    run_ms(SOLIS_ZONE_RETRY_MIN_MS + 3000);
+    CHECK(solis_settings_time_zone_state() == SOLIS_ZONE_SET);
+    CHECK(has_label(lv_screen_active(), "Madrid"));
+    solis_launcher_close_all();
+    settle();
+    /* All of it is kept. */
+    solis_ui_deinit();
+    solis_ui_init();
+    settle();
+    CHECK(!solis_settings_24_hour() && solis_settings_time_zone_auto());
+    CHECK(strcmp(solis_settings_time_zone_name(), "Madrid") == 0);
+    CHECK(strcmp(getenv("TZ"), "CET-1CEST,M3.5.0,M10.5.0/3") == 0);
+    solis_settings_set_time_zone_auto(false);
+    sim_clock(0, true);
+    run_ms(1500);
+
+    /* Torn down with one of these showing. */
+    sim_battery(15, false, false);
+    run_ms(1500);
+    CHECK(solis_battery_alert_visible());
+    solis_ui_deinit();
+    run_ms(100);
+    CHECK(!solis_battery_alert_visible() && !solis_power_off_visible());
+    CHECK(lv_obj_get_child_count(lv_layer_top()) == 0);
 
     puts("ok");
     return 0;
