@@ -19,7 +19,12 @@
  *   volume       0..100 percent          "settings"/"volume"
  *   muted        0 or 1                  "settings"/"mute"
  *   Wi-Fi on     0 or 1                  "settings"/"wifi_on"
- *   network      the one saved network   "settings"/"wifi_ssid", "settings"/"wifi_pass"
+ *   airplane     0 or 1                  "settings"/"airplane"
+ *                and Wi-Fi comes back after it   "settings"/"air_wifi"
+ *   light        0 or 1                  "settings"/"light"
+ *   month first  0 or 1                  "settings"/"month_first"
+ *   action       solis_action.h          "settings"/"action"
+ *   networks     the networks joined     "settings"/"wifi_nets" (a blob)
  */
 
 #include <stdbool.h>
@@ -133,24 +138,55 @@ void solis_settings_set_24_hour(bool on);
 const char *solis_settings_format_time(int hour, int minute, bool suffix,
                                        char *out, size_t size);
 
-/* Wi-Fi. Turning it on (here or at startup) rejoins the saved network. When a
- * join fails or a lost connection doesn't come back (the router is off or
- * restarting), the saved network is tried again after SOLIS_WIFI_RETRY_MIN_MS,
- * then after twice as long each time, up to SOLIS_WIFI_RETRY_MAX_MS, until it
- * connects. Not after Disconnect, nor while the setup hotspot is open. */
+/* Airplane Mode turns Wi-Fi off, and back on after it if it was on. Wi-Fi can
+ * be turned on meanwhile, as on an iPhone. */
+bool solis_settings_airplane(void);
+void solis_settings_set_airplane(bool on);
+
+/* A light appearance for the launcher and Settings; dark by default. */
+bool solis_settings_light(void);
+void solis_settings_set_light(bool on);
+
+/* "Dec 31" rather than "31 Dec". Off by default. */
+bool solis_settings_month_first(void);
+void solis_settings_set_month_first(bool on);
+
+/* What holding BOOT does: an id from solis_action.h, "none" by default. */
+const char *solis_settings_action(void);
+void solis_settings_set_action(const char *id);
+
+/* Wi-Fi. Networks are remembered once joining them works, up to
+ * SOLIS_WIFI_SAVED_MAX; then the one unused for longest makes room.
+ *
+ * Turning Wi-Fi on (here or at startup) joins the last one used. When that
+ * fails, or a connection is lost and doesn't come back, the watch searches and
+ * joins the strongest saved network in range, then the next if that fails. With
+ * none, it searches again after SOLIS_WIFI_RETRY_MIN_MS, then after twice as
+ * long each time, up to SOLIS_WIFI_RETRY_MAX_MS, and at once when the screen
+ * turns on. Not after Disconnect, nor while the setup hotspot is open. */
+#define SOLIS_WIFI_SAVED_MAX 10
 #define SOLIS_WIFI_RETRY_MIN_MS 15000
 #define SOLIS_WIFI_RETRY_MAX_MS (2 * 60 * 1000)
+/* After a join the user asked for fails: time to correct the password. */
+#define SOLIS_WIFI_HOLD_MS 5000
 
 bool solis_settings_wifi_enabled(void);
 void solis_settings_set_wifi_enabled(bool on);
-/* The saved network's name; false if none. */
-bool solis_settings_wifi_saved(char *ssid, size_t size);
-/* Joins a network. `password` NULL reuses the saved one if it's the same
- * network. Like Brookesia, the network is saved only once the join succeeds,
- * replacing the previous one; a failed join leaves the saved one as it was. */
+/* The saved networks, the last one used first. */
+int solis_settings_wifi_saved_count(void);
+const char *solis_settings_wifi_saved(int i); /* its name */
+bool solis_settings_wifi_is_saved(const char *ssid);
+/* Joins a network. `password` NULL uses the saved one. Like Brookesia, the
+ * network is saved only once the join succeeds; a failed join leaves the saved
+ * ones as they were. */
 void solis_settings_wifi_join(const char *ssid, const char *password);
-/* Erases the saved network, and disconnects if it's the one in use. */
-void solis_settings_wifi_forget(void);
+/* Leaves the network, and stays off it and the others until asked to join. */
+void solis_settings_wifi_disconnect(void);
+/* Erases a saved network. If it's in use, the watch leaves it and looks for
+ * another one. */
+void solis_settings_wifi_forget(const char *ssid);
+/* Whether it's looking for a saved network by itself. */
+bool solis_settings_wifi_looking(void);
 
 /* Wi-Fi setup from a phone (the setup hotspot; see solis_platform_portal_*).
  * Starting turns Wi-Fi on. A network submitted from the phone goes through

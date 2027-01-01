@@ -31,7 +31,11 @@ If the screen was dark, the alert lights it with `solis_screen_light_up(ms, 100)
 
 ## The charging screen
 
+A soft chime plays with it, at the Settings volume, and not when muted. The cable is noticed within about a second. Starting the watch with the cable already in shows and plays nothing.
+
 When the cable goes in, a ring fills with green up to the level, around the percentage and a bolt. A touch or a button press closes it.
+
+On a lit screen it fades in over what's there, and out again, in 200 ms.
 
 On a dark screen it's a glance, as on an iPhone: it fades in to 60 % of full as the eye sees it (about a third of the light), the ring fills, and it fades back to black before closing, so the page under it is never seen. Touching the watch, pressing a button or raising it meanwhile wakes it: the light fades up to full and the screen stays on for the usual timeout. That's `solis_screen_light_up(ms, percent)` and `solis_screen_wake_fully()` in `ui/screen/solis_screen.c`.
 

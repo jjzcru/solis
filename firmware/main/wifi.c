@@ -148,6 +148,12 @@ static void collect_scan(void)
     portEXIT_CRITICAL(&lock);
 }
 
+/* The network isn't there: no use insisting, as another may be. */
+static bool absent(uint8_t reason)
+{
+    return reason == WIFI_REASON_NO_AP_FOUND;
+}
+
 static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg;
@@ -166,7 +172,13 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_STOP) {
         started = false;
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_SCAN_DONE) {
-        collect_scan();
+        const wifi_event_sta_scan_done_t *d = data;
+        if (d->status == 0) {
+            collect_scan();
+        } else { /* dropped for a join: keep the last results */
+            esp_wifi_clear_ap_list();
+            scanning = scan_wanted;
+        }
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         const wifi_event_sta_disconnected_t *d = data;
         if (!connect_wanted) {
@@ -181,7 +193,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             retries = 0;
             set_state(SOLIS_WIFI_CONNECTING);
             try_join();
-        } else if (retries < MAX_RETRIES) {
+        } else if (retries < (absent(d->reason) ? 1 : MAX_RETRIES)) {
             retries++;
             try_join();
         } else {
@@ -318,6 +330,9 @@ void solis_platform_wifi_connect(const char *ssid, const char *password)
     }
     /* Leave the current network first: esp_wifi_set_config refuses while connecting. */
     connect_wanted = false;
+    if (scanning && !scan_wanted) {
+        esp_wifi_scan_stop(); /* joining can't start during one */
+    }
     esp_wifi_disconnect();
 
     wifi_config_t config = {0};
@@ -380,6 +395,10 @@ void solis_platform_network(solis_network_info_t *out)
     }
     if (solis_platform_wifi_state(NULL, 0) != SOLIS_WIFI_CONNECTED) {
         return;
+    }
+    wifi_ap_record_t ap;
+    if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
+        out->rssi = ap.rssi;
     }
     esp_netif_ip_info_t ip;
     if (esp_netif_get_ip_info(netif, &ip) == ESP_OK && ip.ip.addr) {

@@ -106,6 +106,7 @@ static void create_card(lv_obj_t *row, const launcher_task_t *task)
     lv_obj_remove_flag(icon, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_t *symbol = lv_label_create(icon);
     lv_obj_set_style_text_font(symbol, &solis_icons_16, 0);
+    lv_obj_set_style_text_color(symbol, lv_color_white(), 0);
     lv_label_set_text(symbol, task->app->icon);
     lv_obj_center(symbol);
 
@@ -139,6 +140,7 @@ static void create_card(lv_obj_t *row, const launcher_task_t *task)
         lv_obj_set_style_bg_color(frame, lv_color_hex(task->app->color), 0);
         lv_obj_t *big = lv_label_create(frame);
         lv_obj_set_style_text_font(big, &solis_icons_48, 0);
+        lv_obj_set_style_text_color(big, lv_color_white(), 0);
         lv_label_set_text(big, task->app->icon);
         lv_obj_center(big);
     }
@@ -161,7 +163,7 @@ static void create_memory_label(lv_obj_t *screen)
     }
     lv_obj_t *label = lv_label_create(screen);
     lv_obj_set_style_text_font(label, &lv_font_montserrat_16, 0);
-    lv_obj_set_style_text_color(label, lv_color_hex(0xC6C6C6), 0);
+    lv_obj_set_style_text_color(label, lv_color_hex(LAUNCHER_SUBTLE_COLOR), 0);
     lv_label_set_text_fmt(label, "%lu KB free of %lu KB",
                           (unsigned long)free_kb, (unsigned long)total_kb);
     lv_obj_align(label, LV_ALIGN_TOP_MID, 0, 40);
@@ -169,7 +171,7 @@ static void create_memory_label(lv_obj_t *screen)
 
 lv_obj_t *launcher_recents_create(void)
 {
-    lv_obj_t *screen = launcher_screen_create(LAUNCHER_BG_COLOR);
+    lv_obj_t *screen = launcher_screen_create(LAUNCHER_BG_COLOR, LAUNCHER_TEXT_COLOR);
     create_memory_label(screen);
 
     lv_obj_t *row = lv_obj_create(screen);

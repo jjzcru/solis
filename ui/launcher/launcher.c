@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "launcher_internal.h"
+#include "solis_action.h"
 
 #define TRANSITION_MS 200
 
@@ -24,11 +25,11 @@ const launcher_task_t *launcher_task(size_t index)
     return index < task_count ? &tasks[index] : NULL;
 }
 
-lv_obj_t *launcher_screen_create(uint32_t bg_color)
+lv_obj_t *launcher_screen_create(uint32_t bg_color, uint32_t text_color)
 {
     lv_obj_t *screen = lv_obj_create(NULL);
     lv_obj_set_style_bg_color(screen, lv_color_hex(bg_color), 0);
-    lv_obj_set_style_text_color(screen, lv_color_white(), 0);
+    lv_obj_set_style_text_color(screen, lv_color_hex(text_color), 0);
     lv_obj_set_style_text_font(screen, &lv_font_montserrat_28, 0);
     lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
     return screen;
@@ -177,7 +178,7 @@ void solis_launcher_open(const solis_app_t *app)
         memmove(&tasks[1], &tasks[0], task_count * sizeof tasks[0]);
         task_count++;
         tasks[0] = (launcher_task_t){
-            .app = app, .screen = launcher_screen_create(0x000000)};
+            .app = app, .screen = launcher_screen_create(0x000000, 0xFFFFFF)};
         app->create(tasks[0].screen);
     }
 
@@ -231,6 +232,8 @@ void solis_launcher_button(solis_button_t button, solis_press_t press)
         solis_launcher_home();
     } else if (press == SOLIS_PRESS_DOUBLE) {
         solis_launcher_recents();
+    } else if (press == SOLIS_PRESS_LONG) {
+        solis_action_run();
     }
 }
 

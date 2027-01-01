@@ -9,6 +9,7 @@
 #include <stdbool.h>
 
 #define SOLIS_BATTERY_CHARGING_MS 3000
+#define SOLIS_BATTERY_CHARGING_FADE_MS 200 /* in and out, on a lit screen */
 #define SOLIS_BATTERY_CHARGING_DIM 60 /* percent of full, to the eye */
 
 void solis_battery_charging_show(int percent);

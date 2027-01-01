@@ -4,15 +4,17 @@ Both live in the Settings app (Settings → Wi-Fi, Settings → Sound), after ES
 
 ## Wi-Fi
 
-The watch joins one network at a time, as a station, and keeps **one saved network**.
+The watch joins one network at a time, as a station, and remembers the **networks it has joined**, up to 10.
 
 | On the watch | What happens |
 | --- | --- |
-| Wi-Fi switch | On starts a scan and rejoins the saved network; the setting is saved, so it comes back on after a reboot |
+| Wi-Fi switch | On starts a scan and joins the last network used; the setting is saved, so it comes back on after a reboot |
 | A secured network | Opens the password page: an on-screen keyboard. Wrong or too-short passwords say so |
 | An open network | Joins straight away |
-| Disconnect | Leaves the network; keeps it saved |
-| Forget this network | Erases it, and disconnects if it's in use |
+| Signal | The strength of the network in use, in words, dBm and a bar, kept up to date |
+| Saved networks | Every network remembered, and which are in range; each can be joined or forgotten |
+| Disconnect | Leaves the network and keeps it saved; the watch stays off Wi-Fi until you join one |
+| Forget this network | Erases it; if it's in use, the watch leaves it and looks for another saved one |
 | Set up from phone | The setup hotspot, below |
 
 A network is **saved only after joining it succeeds**, as in ESP-Brookesia, so a mistyped password never replaces a working one. Once joined, **SNTP** sets the clock from `pool.ntp.org`, and the time zone from Settings turns it into local time; both can be set by hand instead, and the time zone can be found over Wi-Fi too (see [Date and Time](Date-and-Time.md)). The status bar shows signal bars (three above −60 dBm, two above −70, else one).
@@ -20,10 +22,23 @@ A network is **saved only after joining it succeeds**, as in ESP-Brookesia, so a
 How it fits together:
 
 - `firmware/main/wifi.c` runs ESP-IDF's Wi-Fi. Its events (scan done, connected, got an address, disconnected) arrive on ESP-IDF's event task; the handlers only update a little state under a lock. The UI **polls** that state (`solis_platform_wifi_state`, `_networks`, `_scanning`), so no Wi-Fi callback ever runs on the UI's task.
-- A join retries three times, then reports `SOLIS_WIFI_FAILED`. A lost connection is rejoined the same way.
-- After that, `solis_settings.c` keeps trying the **saved** network, so the watch comes back by itself when the router restarts or wasn't ready at startup: after 15 seconds, then twice as long each time, up to every 2 minutes. It stops after Disconnect and while the setup hotspot is open.
+- A join retries three times, then reports `SOLIS_WIFI_FAILED`; only once if the network isn't there at all. A lost connection is rejoined the same way.
+- Joining drops a scan under way, as the radio can't start one during the other.
+- After that, `solis_settings.c` looks for a saved network; see below.
 - A scan asked for during a join waits for the join to end (the radio can't do both).
-- ESP-IDF's own credential storage is off (`WIFI_STORAGE_RAM`); `solis_settings.c` keeps the network in the store, as plain text in NVS, as ESP-IDF itself does unless NVS encryption is on.
+- ESP-IDF's own credential storage is off (`WIFI_STORAGE_RAM`); `solis_settings.c` keeps the networks in the store, as plain text in NVS, as ESP-IDF itself does unless NVS encryption is on.
+
+### Moving between networks
+
+As on an iPhone, the watch remembers the networks it has joined (up to 10; then the one unused for longest makes room) and moves between them by itself:
+
+1. At startup, or when Wi-Fi is turned on, it joins the last one used.
+2. If that fails, or a connection is lost and doesn't come back, it searches and joins the **strongest saved network in range**. If that one refuses, it tries the next.
+3. With none in range it searches again after 15 seconds, then twice as long each time, up to every 2 minutes. Turning the screen on searches at once.
+
+It stays on a network that works, even if a stronger saved one is near. Networks are recognised by name (SSID); an open network that has the name of a saved one with a password is left alone, as it may be an impostor. It doesn't look after Disconnect, while the setup hotspot is open, or for 5 seconds after a join you asked for fails, so there's time to correct the password.
+
+`look_tick` in `ui/settings/solis_settings.c` does this. In tests, `sim_wifi_network()` takes a network out of range and `sim_wifi_signal()` changes its strength.
 
 ### Set up from phone
 
@@ -83,8 +98,8 @@ A scan takes 1.2 s and a join 1 s, on LVGL's clock. Set up from phone serves the
 The Sound page has **volume** (applies while dragging; on release it saves and plays the chime at the new level), **mute** (keeps the volume to come back to), and **Play test sound**.
 
 - `firmware/main/sound.c`: the ES8311 codec and amplifier through the BSP (`bsp_audio_codec_speaker_init`, then `esp_codec_dev`). Sounds play on their own task, so the UI never waits. The codec is opened for each sound and closed after, so the amplifier is off (silent, and not drawing power) in between.
-- `ui/include/solis_chime.h`: the chime's samples (two rising notes, A5 and E6, struck and fading), shared by the board and the simulator so both sound the same.
-- Simulator: the Mac's speakers through SDL when there's a window; tests count the sounds instead (`sim_sounds_played()`, `sim_volume()`).
+- `ui/include/solis_chime.h`: the sounds' samples, worked out as they play: the test chime (A5 and E6) and the charging chime (E5 and B5, softer and longer), which plays when the cable goes in. To change one, edit its line in the table there. Shared by the board and the simulator so both sound the same.
+- Simulator: the Mac's speakers through SDL when there's a window; tests count the sounds instead (`sim_sounds_played()`, `sim_last_sound()`, `sim_volume()`).
 
 The microphones (ES7210) aren't used yet.
 
