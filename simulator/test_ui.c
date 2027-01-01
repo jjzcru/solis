@@ -2186,6 +2186,114 @@ int main(void)
     run_ms(300);
     CHECK(lv_obj_get_child_count(lv_layer_top()) == on_top - 1);
 
+    /* Transfer or Reset. Each one asks first, and a double tap on its row isn't
+     * an answer. */
+    solis_settings_set_wifi_enabled(true);
+    solis_settings_wifi_join("Solis Home", "solis1234");
+    run_ms(3000);
+    CHECK(connected_to("Solis Home"));
+    int networks_saved = solis_settings_wifi_saved_count();
+    CHECK(networks_saved > 1);
+    solis_settings_set_screen_timeout(0);
+    solis_settings_set_brightness(33, true);
+    solis_settings_set_24_hour(false);
+    solis_settings_set_light(true);
+    solis_settings_set_time_zone_auto(true);
+    solis_settings_set_action("mute");
+    solis_updates_set_auto(false);
+    CHECK(solis_store_set_i32("counter", "taps", 12));
+    CHECK(solis_store_set_str(SOLIS_UPDATES_NS, "mac_key", "a key"));
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("General"));
+    settle();
+    CHECK(tap_text("Transfer or Reset"));
+    settle();
+    int restarts = sim_restarts();
+    CHECK(tap_text("Restart"));
+    CHECK(tap_text("Restart now")); /* too soon */
+    CHECK(sim_restarts() == restarts);
+    settle();
+    CHECK(tap_text("Restart now"));
+    CHECK(sim_restarts() == restarts + 1);
+    swipe_back();
+    settle();
+    /* Going back changes nothing. */
+    CHECK(tap_text("Reset Settings"));
+    settle();
+    swipe_back();
+    settle();
+    CHECK(solis_settings_brightness() == 33);
+    /* The settings, but not the networks or the apps' data. */
+    uint32_t with_zone = timer_count();
+    CHECK(tap_text("Reset Settings"));
+    settle();
+    run_ms(300);
+    CHECK(tap_text("Reset settings"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "The settings were reset."));
+    CHECK(timer_count() == with_zone - 1); /* finding the time zone */
+    CHECK(solis_settings_brightness() == SOLIS_SETTINGS_DEFAULT_BRIGHTNESS);
+    CHECK(sim_brightness() == SOLIS_SETTINGS_DEFAULT_BRIGHTNESS);
+    CHECK(solis_settings_24_hour() && !solis_settings_light());
+    CHECK(strcmp(solis_settings_action(), "none") == 0);
+    CHECK(strcmp(getenv("TZ"), "UTC0") == 0);
+    CHECK(solis_updates_auto());
+    CHECK(!solis_store_get_i32(SOLIS_SETTINGS_NS, "h24", &saved));
+    CHECK(connected_to("Solis Home") && solis_settings_wifi_enabled());
+    CHECK(solis_settings_wifi_saved_count() == networks_saved);
+    static uint8_t nets[2048];
+    size_t nets_size = sizeof nets;
+    CHECK(solis_store_get_blob(SOLIS_SETTINGS_NS, "wifi_nets", nets,
+                               &nets_size)); /* not only in memory */
+    CHECK(solis_store_get_i32(SOLIS_SETTINGS_NS, "wifi_on", &saved) && saved);
+    CHECK(solis_store_get_i32("counter", "taps", &saved) && saved == 12);
+    /* Wi-Fi comes back from Airplane Mode, as with its switch. */
+    solis_settings_set_airplane(true);
+    CHECK(!solis_settings_wifi_enabled());
+    CHECK(solis_settings_reset());
+    CHECK(!solis_settings_airplane() && solis_settings_wifi_enabled());
+    run_ms(3000);
+    CHECK(connected_to("Solis Home"));
+    solis_settings_set_screen_timeout(0);
+    /* Every network: it leaves the one in use, and joins none after it. */
+    CHECK(tap_text("Forget All Networks"));
+    settle();
+    run_ms(300);
+    CHECK(tap_text("Forget networks"));
+    run_ms(SOLIS_WIFI_RETRY_MIN_MS * 2);
+    CHECK(has_label(lv_screen_active(), "The networks were forgotten."));
+    CHECK(solis_settings_wifi_saved_count() == 0);
+    CHECK(solis_settings_wifi_enabled() && !connected_to("Solis Home"));
+    solis_ui_deinit();
+    solis_ui_init();
+    settle();
+    CHECK(solis_settings_wifi_saved_count() == 0);
+    /* Everything, the Mac's key too, and then it restarts. */
+    solis_settings_set_brightness(33, true);
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("General"));
+    settle();
+    CHECK(tap_text("Transfer or Reset"));
+    settle();
+    CHECK(tap_text("Erase Everything"));
+    settle();
+    run_ms(300);
+    restarts = sim_restarts();
+    CHECK(tap_text("Erase everything"));
+    CHECK(sim_restarts() == restarts + 1);
+    char erased[32];
+    CHECK(!solis_store_get_str(SOLIS_UPDATES_NS, "mac_key", erased,
+                               sizeof erased));
+    CHECK(!solis_store_get_i32("counter", "taps", &saved));
+    CHECK(!solis_store_get_i32(SOLIS_SETTINGS_NS, "brightness", &saved));
+    solis_ui_deinit();
+    solis_ui_init();
+    settle();
+    CHECK(solis_settings_brightness() == SOLIS_SETTINGS_DEFAULT_BRIGHTNESS);
+    CHECK(!solis_settings_wifi_enabled());
+
     /* Torn down with one of these showing. */
     sim_battery(15, false, false);
     run_ms(1500);

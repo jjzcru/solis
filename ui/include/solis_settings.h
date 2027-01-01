@@ -204,5 +204,15 @@ const solis_portal_t *solis_settings_portal(void);
 /* The last network submitted from the phone ("" if none yet). */
 const char *solis_settings_portal_joining(void);
 
+/* Settings -> General -> Transfer or Reset. Each is false if the store failed. */
+/* Every setting as it came. Keeps Wi-Fi as it is, with its saved networks, and
+ * the apps' data. Ends Airplane Mode as its switch does. */
+bool solis_settings_reset(void);
+/* Erases every saved network, and leaves the one in use. Wi-Fi stays on. */
+bool solis_settings_wifi_forget_all(void);
+/* Everything in the store, then restarts: only comes back if it couldn't (or in
+ * the simulator, where the program starts again a moment later). */
+bool solis_settings_erase_everything(void);
+
 /* Stops what solis_settings_apply started, for solis_ui_deinit. */
 void solis_settings_stop(void);
