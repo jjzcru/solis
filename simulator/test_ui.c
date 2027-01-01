@@ -1250,6 +1250,7 @@ int main(void)
     CHECK(sim_sounds_played() == played + 1); /* once per connection */
     /* The sounds start and end in silence (no click), and are never too loud
      * for a sample. */
+    int peaks[2];
     for (int sound = SOLIS_SOUND_CHIME; sound <= SOLIS_SOUND_CHARGING;
          sound++) {
         int count = solis_chime_samples(sound), peak = 0;
@@ -1257,10 +1258,12 @@ int main(void)
         for (int i = 0; i < count; i++) {
             peak = LV_MAX(peak, LV_ABS(solis_chime_sample(sound, i)));
         }
-        CHECK(peak > 8000 && peak < 32000);
+        CHECK(peak > 3000 && peak < 32000);
+        peaks[sound] = peak;
         CHECK(solis_chime_sample(sound, 0) == 0);
         CHECK(LV_ABS(solis_chime_sample(sound, count - 1)) < 50);
     }
+    CHECK(peaks[SOLIS_SOUND_CHARGING] * 2 < peaks[SOLIS_SOUND_CHIME]);
     solis_launcher_open(&settings_app);
     settle();
     CHECK(tap_text("General"));
