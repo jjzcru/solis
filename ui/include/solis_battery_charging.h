@@ -13,7 +13,7 @@
 #define SOLIS_BATTERY_CHARGING_DIM 60 /* percent of full, to the eye */
 
 /* The cable went in: the charging sound, and the screen once it's over, so that
- * drawing never disturbs it. Without the sound (muted), the screen at once. */
+ * drawing never disturbs it. Without the sound (muted, or turned off), at once. */
 void solis_battery_charging_begin(int percent);
 void solis_battery_charging_show(int percent);
 /* Also when it's still to come. */
