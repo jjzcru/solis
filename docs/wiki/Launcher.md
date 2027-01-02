@@ -58,7 +58,7 @@ A white bar at the bottom grows with the upward swipe and shrinks back when rele
 
 ## Home and recents
 
-- **Appearance:** dark, or light from Settings → Appearance. The colours are in `launcher_internal.h`; home is built once and repaints itself when it changes. Apps keep their own colours on black, and the lock, charging and alert screens stay black, as on an iPhone. In Airplane Mode the status bar shows a plane on the left.
+- **Appearance:** dark, or light from Settings → Appearance. The colours are in `launcher_internal.h`; home is built once and repaints itself when it changes. Apps keep their own colours on black, and the lock, charging and alert screens stay black, as on an iPhone. In Airplane Mode the status bar shows a plane on the left, and in [Do Not Disturb](Battery-and-Power.md#do-not-disturb) a moon between the clock and the battery.
 - **Home:** a status bar (Wi-Fi, clock and battery, from `solis_platform_status`, refreshed every second; the clock stays in the middle, with Wi-Fi on its left and the battery on its right; the battery fills up to the level, with a bolt in it while charging and the number if Settings → Battery → **Battery percentage** is on, is the same size either way, and is yellow in Low Power Mode) over a horizontally scrolling row of pages. Each page is a 2 × 2 grid of 140 px cells with 98 px icons that shrink to 88 px while pressed; dots at the bottom show the page. Brookesia's sizes, with a smaller grid so icons stay inside the circle.
 - **Recents:** free memory at the top (if the platform reports it), a scrolling row of round cards with each app's snapshot (or its icon if there was no memory for one), and a trash button. Swiping a card up closes that app; closing the last app goes home.
 

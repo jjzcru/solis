@@ -156,11 +156,15 @@ static const settings_page_t *const region[] = {
     &settings_date_time_page,
     &settings_language_page,
 };
+static const settings_page_t *const reset[] = {
+    &settings_reset_page,
+};
 
 static void build_general(lv_obj_t *column)
 {
     settings_rows(ui_card(column), device, SETTINGS_COUNT(device));
     settings_rows(ui_card(column), region, SETTINGS_COUNT(region));
+    settings_rows(ui_card(column), reset, SETTINGS_COUNT(reset));
 }
 
 static const char *news(char *out, size_t size)

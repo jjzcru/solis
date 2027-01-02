@@ -15,6 +15,7 @@
 static const solis_action_t switches[] = {
     {"none", "Nothing", SOLIS_ICON_X},
     {"mute", "Mute", SOLIS_ICON_SPEAKER_SLASH},
+    {"dnd", "Do Not Disturb", SOLIS_ICON_MOON},
     {"low_power", "Low Power Mode", SOLIS_ICON_BATTERY_LOW},
     {"airplane", "Airplane Mode", SOLIS_ICON_AIRPLANE},
 };
@@ -120,6 +121,9 @@ void solis_action_run(void)
     if (strcmp(action.id, "mute") == 0) {
         on = !solis_settings_muted();
         solis_settings_set_muted(on);
+    } else if (strcmp(action.id, "dnd") == 0) {
+        on = !solis_settings_dnd_now();
+        solis_settings_set_dnd(on);
     } else if (strcmp(action.id, "low_power") == 0) {
         on = !solis_settings_low_power();
         solis_settings_set_low_power(on);

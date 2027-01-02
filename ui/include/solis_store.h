@@ -47,3 +47,11 @@ bool solis_store_set_blob(const char *ns, const char *key, const void *value,
 
 /* Removes a key. True if it's gone (including if it never existed). */
 bool solis_store_erase(const char *ns, const char *key);
+
+/* Removes every key in a namespace but the `count` named in `keep` (may be NULL
+ * with 0). True if they're gone. */
+bool solis_store_erase_ns(const char *ns, const char *const *keep,
+                          size_t count);
+/* Removes everything there is, in every namespace: the watch as it was new. The
+ * store works afterwards. */
+bool solis_store_erase_all(void);

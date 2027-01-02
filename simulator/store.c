@@ -229,6 +229,12 @@ bool solis_store_set_blob(const char *ns, const char *key, const void *value,
     return set_bytes(ns, key, TYPE_BLOB, value, size);
 }
 
+static void drop(entry_t *e)
+{
+    free(e->data);
+    *e = entries[--count];
+}
+
 bool solis_store_erase(const char *ns, const char *key)
 {
     if (!valid(ns, key)) {
@@ -236,9 +242,40 @@ bool solis_store_erase(const char *ns, const char *key)
     }
     entry_t *e = find(ns, key);
     if (e) {
-        free(e->data);
-        *e = entries[--count];
+        drop(e);
         save();
     }
+    return true;
+}
+
+static bool listed(const char *key, const char *const *names, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (strcmp(names[i], key) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool solis_store_erase_ns(const char *ns, const char *const *keep, size_t n)
+{
+    if (!valid(ns, "k")) {
+        return false;
+    }
+    for (size_t i = count; i-- > 0;) { /* backwards: the last one fills a gap */
+        if (strcmp(entries[i].ns, ns) == 0 &&
+            !listed(entries[i].key, keep, n)) {
+            drop(&entries[i]);
+        }
+    }
+    save();
+    return true;
+}
+
+bool solis_store_erase_all(void)
+{
+    clear();
+    save();
     return true;
 }

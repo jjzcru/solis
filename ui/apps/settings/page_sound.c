@@ -22,6 +22,11 @@ static void on_mute(lv_event_t *e)
     settings_show(&settings_sound_page);
 }
 
+static void on_charging(lv_event_t *e)
+{
+    solis_settings_set_charging_sound(ui_switched_on(e));
+}
+
 static void on_test_sound(lv_event_t *e)
 {
     (void)e;
@@ -58,6 +63,10 @@ static void build(lv_obj_t *column)
     if (!muted) {
         ui_action_row(options, "Play test sound", ACCENT_COLOR, on_test_sound);
     }
+    ui_switch_row(ui_card(column), SOLIS_ICON_LIGHTNING_FILL, 0x30D158,
+                  "Charging sound", solis_settings_charging_sound(),
+                  on_charging);
+    ui_note(column, "A chime when the cable goes in.");
 }
 
 static const char *value(char *out, size_t size)

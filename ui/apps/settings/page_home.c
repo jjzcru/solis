@@ -15,6 +15,7 @@ static const settings_page_t *const device[] = {
 };
 static const settings_page_t *const sound[] = {
     &settings_sound_page,
+    &settings_dnd_page,
 };
 
 static void on_airplane(lv_event_t *e)

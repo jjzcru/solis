@@ -37,7 +37,7 @@ A click and a double click never both happen. The open app's `button` hook gets 
 
 ### On the board
 
-**The Action Button.** Holding BOOT does what's chosen in Settings → Action Button: nothing (the default), Mute, Low Power Mode, Airplane Mode, or opening any app. A banner says what was switched. An app that uses the long press itself comes first (Counter resets with it). `ui/screen/solis_action.c` has the list; new apps appear in it by themselves.
+**The Action Button.** Holding BOOT does what's chosen in Settings → Action Button: nothing (the default), Mute, Do Not Disturb, Low Power Mode, Airplane Mode, or opening any app. A banner says what was switched. An app that uses the long press itself comes first (Counter resets with it). `ui/screen/solis_action.c` has the list; new apps appear in it by themselves.
 
 BOOT is GPIO0 (also the strapping pin for download mode, which only matters while the board powers on). `firmware/main/main.c` registers it with Espressif's `button` component, which debounces and classifies presses.
 
