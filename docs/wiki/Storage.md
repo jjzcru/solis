@@ -56,7 +56,8 @@ NVS, ESP-IDF's key-value store, in the `nvs` partition (24 KB, room for several 
 | 24-hour time | `settings`/`h24` (integer, 0 or 1) | 1 |
 | Month before the day in dates | `settings`/`month_first` (integer, 0 or 1) | 0 |
 | Airplane Mode, and whether Wi-Fi comes back after it | `settings`/`airplane`, `settings`/`air_wifi` (integers, 0 or 1) | 0 |
-| Light appearance | `settings`/`light` (integer, 0 or 1) | 0 |
+| Light appearance | `settings`/`light` (integer, 0 or 1); in Automatic, the last one shown | 0 |
+| Automatic appearance, and when it's light: from × 1440 + to, in minutes since midnight | `settings`/`light_auto` (integer, 0 or 1), `settings`/`light_times` (integer) | 0, 7:00 to 19:00 |
 | What holding BOOT does: `none`, `mute`, `low_power`, `airplane`, or `app:` and an app's id | `settings`/`action` (string) | `none` |
 | Screen timeout, seconds (0 never) | `settings`/`timeout` (integer) | 30 |
 | Raise to wake | `settings`/`raise` (integer, 0 or 1) | 1 |

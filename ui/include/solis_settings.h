@@ -22,6 +22,8 @@
  *   airplane     0 or 1                  "settings"/"airplane"
  *                and Wi-Fi comes back after it   "settings"/"air_wifi"
  *   light        0 or 1                  "settings"/"light"
+ *   by the hour  0 or 1                  "settings"/"light_auto"
+ *   light times  solis_schedule.h        "settings"/"light_times"
  *   month first  0 or 1                  "settings"/"month_first"
  *   action       solis_action.h          "settings"/"action"
  *   networks     the networks joined     "settings"/"wifi_nets" (a blob)
@@ -31,6 +33,7 @@
 #include <stddef.h>
 
 #include "solis_platform.h"
+#include "solis_schedule.h"
 
 #define SOLIS_SETTINGS_NS "settings"
 #define SOLIS_SETTINGS_DEFAULT_BRIGHTNESS 70
@@ -145,7 +148,16 @@ void solis_settings_set_airplane(bool on);
 
 /* A light appearance for the launcher and Settings; dark by default. */
 bool solis_settings_light(void);
-void solis_settings_set_light(bool on);
+void solis_settings_set_light(bool on); /* by hand: no longer automatic */
+/* Automatic: light during a part of every day, 7:00 to 19:00 at first, and dark
+ * the rest. Until the clock is set, whichever it was stays. */
+bool solis_settings_light_auto(void);
+void solis_settings_set_light_auto(void);
+solis_schedule_t solis_settings_light_times(void);
+void solis_settings_set_light_times(solis_schedule_t times);
+/* Changes it if it's time to. The launcher calls this every second, before
+ * repainting, so a page is never built half in each. */
+void solis_settings_refresh_light(void);
 
 /* "Dec 31" rather than "31 Dec". Off by default. */
 bool solis_settings_month_first(void);

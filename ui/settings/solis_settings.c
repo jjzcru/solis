@@ -45,6 +45,9 @@ static bool time_auto = true;
 static bool hours_24 = true;
 static bool airplane, airplane_wifi; /* and Wi-Fi was on before it */
 static bool light;
+#define LIGHT_TIMES ((solis_schedule_t){7 * 60, 19 * 60})
+static bool light_auto;
+static solis_schedule_t light_times = LIGHT_TIMES;
 static bool month_first;
 static char action[32];
 static bool wifi_on;
@@ -185,6 +188,10 @@ void solis_settings_apply(void)
     airplane = load_flag("airplane", false);
     airplane_wifi = load_flag("air_wifi", false);
     light = load_flag("light", false);
+    light_auto = load_flag("light_auto", false);
+    int32_t times = -1;
+    solis_store_get_i32(SOLIS_SETTINGS_NS, "light_times", &times);
+    light_times = solis_schedule_unpack(times, LIGHT_TIMES);
     month_first = load_flag("month_first", false);
     if (!solis_store_get_str(SOLIS_SETTINGS_NS, "action", action,
                              sizeof action)) {
@@ -604,10 +611,58 @@ bool solis_settings_light(void)
     return light;
 }
 
+static void show_light(bool on)
+{
+    if (on != light) {
+        light = on;
+        save_flag("light", on); /* so a restart without the time keeps it */
+    }
+}
+
 void solis_settings_set_light(bool on)
 {
-    light = on;
-    save_flag("light", on);
+    if (light_auto) {
+        light_auto = false;
+        save_flag("light_auto", false);
+    }
+    show_light(on);
+}
+
+bool solis_settings_light_auto(void)
+{
+    return light_auto;
+}
+
+void solis_settings_set_light_auto(void)
+{
+    light_auto = true;
+    save_flag("light_auto", true);
+    solis_settings_refresh_light();
+}
+
+solis_schedule_t solis_settings_light_times(void)
+{
+    return light_times;
+}
+
+void solis_settings_set_light_times(solis_schedule_t times)
+{
+    light_times = times;
+    if (!solis_store_set_i32(SOLIS_SETTINGS_NS, "light_times",
+                             solis_schedule_pack(times))) {
+        SOLIS_LOGE(TAG, "couldn't save the light appearance's times");
+    }
+    solis_settings_refresh_light();
+}
+
+void solis_settings_refresh_light(void)
+{
+    solis_status_t status;
+    solis_platform_status(&status);
+    if (light_auto && status.time_valid) {
+        show_light(solis_schedule_covers(light_times,
+                                         status.hour * 60 + status.minute));
+    }
 }
 
 bool solis_settings_month_first(void)
