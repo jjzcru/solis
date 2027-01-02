@@ -916,7 +916,8 @@ void solis_platform_update_keep(void)
     updates.kept++;
 }
 
-/* Nothing restarts: it's as if the new version had just started. */
+/* Nothing restarts here: for the updates it's as if the new version had just
+ * started. The simulator with a window starts itself again (main.c). */
 void solis_platform_restart(void)
 {
     updates.restarts++;

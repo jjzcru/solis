@@ -31,6 +31,7 @@ set(SOLIS_UI_SRCS
     apps/settings/page_update.c
     apps/settings/page_date_time.c
     apps/settings/page_time.c
+    apps/settings/page_reset.c
     apps/face/face.c
     apps/face/face_model.c
     apps/counter/counter.c

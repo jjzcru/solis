@@ -10,6 +10,7 @@
 #include "solis_platform.h"
 #include "solis_screen.h"
 #include "solis_store.h"
+#include "solis_updates.h"
 
 #define TAG "settings"
 
@@ -159,7 +160,8 @@ static void apply_brightness(void)
     solis_platform_set_brightness(solis_settings_brightness_now());
 }
 
-void solis_settings_apply(void)
+/* All of them but Wi-Fi's. */
+static void load(void)
 {
     int32_t saved;
     brightness = solis_store_get_i32(SOLIS_SETTINGS_NS, "brightness", &saved)
@@ -235,6 +237,11 @@ void solis_settings_apply(void)
         .schedule =
             solis_schedule_unpack(saved_times, SOLIS_SETTINGS_DEFAULT_DND),
     };
+}
+
+void solis_settings_apply(void)
+{
+    load();
     int32_t on = 0;
     load_networks();
     wifi_on = solis_platform_wifi_available() &&
@@ -991,6 +998,49 @@ void solis_settings_wifi_forget(const char *ssid)
     if (networks.count && (leaving || solis_settings_wifi_looking())) {
         search(); /* the order changed, too */
     }
+}
+
+bool solis_settings_wifi_forget_all(void)
+{
+    if (!solis_store_erase(SOLIS_SETTINGS_NS, "wifi_nets")) {
+        SOLIS_LOGE(TAG, "couldn't forget the networks");
+        return false;
+    }
+    memset(&networks, 0, sizeof networks);
+    networks.version = NETWORKS_VERSION;
+    memset(&pending, 0, sizeof pending); /* a join under way isn't saved */
+    solis_settings_wifi_disconnect();
+    SOLIS_LOGI(TAG, "forgot every network");
+    return true;
+}
+
+/* ---- starting again ---- */
+
+bool solis_settings_reset(void)
+{
+    static const char *const keep[] = {"wifi_nets", "wifi_on"};
+    solis_settings_set_airplane(false); /* and Wi-Fi comes back, if it does */
+    bool ok = solis_store_erase_ns(SOLIS_SETTINGS_NS, keep,
+                                   sizeof keep / sizeof keep[0]);
+    if (zone.timer) {
+        lv_timer_delete(zone.timer);
+        zone.timer = NULL;
+    }
+    load();
+    solis_updates_set_auto(true); /* kept with the updates, but a setting too */
+    SOLIS_LOGI(TAG, "settings %s", ok ? "reset" : "not all reset");
+    return ok;
+}
+
+bool solis_settings_erase_everything(void)
+{
+    SOLIS_LOGW(TAG, "erasing everything");
+    if (!solis_store_erase_all()) {
+        SOLIS_LOGE(TAG, "couldn't erase everything");
+        return false;
+    }
+    solis_platform_restart(); /* at once: nothing may save again before it */
+    return true;
 }
 
 /* ---- the setup hotspot ---- */

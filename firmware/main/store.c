@@ -32,6 +32,23 @@ void store_init(void)
     ready = true;
 }
 
+/* NVS keeps an erased value's bytes until it needs the room. Erasing the whole
+ * partition really removes them, saved passwords included. */
+bool solis_store_erase_all(void)
+{
+    ready = false;
+    esp_err_t err = nvs_flash_erase();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "can't erase it all: %s", esp_err_to_name(err));
+    }
+    esp_err_t opened = nvs_flash_init(); /* whatever happened */
+    ready = opened == ESP_OK;
+    if (!ready) {
+        ESP_LOGE(TAG, "NVS unavailable: %s", esp_err_to_name(opened));
+    }
+    return err == ESP_OK;
+}
+
 static bool valid(const char *ns, const char *key)
 {
     return ready && ns && key && ns[0] && key[0] &&
@@ -137,4 +154,50 @@ bool solis_store_erase(const char *ns, const char *key)
     esp_err_t err = nvs_erase_key(h, key);
     return finish_write(h, err == ESP_ERR_NVS_NOT_FOUND ? ESP_OK : err, ns,
                         key);
+}
+
+static bool listed(const char *key, const char *const *names, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (strcmp(names[i], key) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* The first key in the namespace that isn't to be kept. */
+static bool next_to_erase(nvs_handle_t h, const char *const *keep, size_t n,
+                          char key[NVS_KEY_NAME_MAX_SIZE])
+{
+    bool found = false;
+    nvs_iterator_t it = NULL;
+    esp_err_t err = nvs_entry_find_in_handle(h, NVS_TYPE_ANY, &it);
+    while (err == ESP_OK && !found) {
+        nvs_entry_info_t info;
+        nvs_entry_info(it, &info);
+        if (!listed(info.key, keep, n)) {
+            strlcpy(key, info.key, NVS_KEY_NAME_MAX_SIZE);
+            found = true;
+        }
+        err = nvs_entry_next(&it);
+    }
+    nvs_release_iterator(it);
+    return found;
+}
+
+bool solis_store_erase_ns(const char *ns, const char *const *keep,
+                          size_t count)
+{
+    nvs_handle_t h;
+    if (!valid(ns, "k") || !open_ns(ns, NVS_READWRITE, &h)) {
+        return false;
+    }
+    /* Looked up again each time: erasing may move what an iterator points at. */
+    char key[NVS_KEY_NAME_MAX_SIZE];
+    esp_err_t err = ESP_OK;
+    while (err == ESP_OK && next_to_erase(h, keep, count, key)) {
+        err = nvs_erase_key(h, key);
+    }
+    return finish_write(h, err, ns, "*");
 }
