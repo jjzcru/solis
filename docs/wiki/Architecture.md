@@ -72,7 +72,7 @@ endif()
 | `firmware/build/solis.bin` | `tools/dev/fw.sh build` (`idf.py build`) | ESP-IDF, FreeRTOS, the BSP, LVGL, `ui/` as a component, `firmware/main/` | Flashing the board |
 | `build/simulator/solis_sim` | `tools/dev/sim.sh build` (CMake at the root) | LVGL + SDL, `ui/`, the simulator's platform | Running the UI in a window |
 | `build/simulator/solis_sim_hot` + `…/ui/libsolis_ui_hot.so` | same | The executable holds LVGL, SDL and the platform; the library only `ui/` | [Hot Reload](Hot-Reload.md) |
-| `build/simulator/test_ui`, `test_face`, `test_store`, `test_update`, `test_rtc` | same | See [Testing](Testing.md) | `ctest` |
+| `build/simulator/test_ui`, `test_face`, `test_store`, `test_update`, `test_rtc`, `test_schedule`, `test_dnd` | same | See [Testing](Testing.md) | `ctest` |
 
 The root `CMakeLists.txt` only does `add_subdirectory(simulator)`, which does `add_subdirectory(../ui ui)`. `simulator/` is also a complete CMake project on its own (`cd simulator && cmake -B build`). The firmware reaches `ui/` through `EXTRA_COMPONENT_DIRS "../ui"`, and gets LVGL from `ui/idf_component.yml` (9.5.0, the same tag the simulator fetches).
 
