@@ -66,7 +66,7 @@ NVS, ESP-IDF's key-value store, in the `nvs` partition (24 KB, room for several 
 | Volume, 0–100 % | `settings`/`volume` (integer) | 60 |
 | Muted | `settings`/`mute` (integer, 0 or 1) | 0 |
 | Wi-Fi on | `settings`/`wifi_on` (integer, 0 or 1) | 0 |
-| The saved networks, up to 10 | `settings`/`wifi_nets` (a blob; `wifi_ssid` and `wifi_pass` from older versions are moved into it) | none |
+| The saved networks, up to 10 | `settings`/`wifi_nets` (a blob, [`solis_networks.h`](Wi-Fi-and-Sound.md#moving-between-networks): version 1, as in 1.2.0, or 2 once a network's Auto-join is off; `wifi_ssid` and `wifi_pass` from older versions are moved into it) | none |
 
 `solis_settings_apply()` loads and applies them at startup, from `solis_ui_init()`, before anything is drawn. `solis_settings_set_brightness(percent, save)` applies at once and saves only when asked: the Display page's slider applies while dragging and saves on release. `solis_settings_set_time_zone(index)` picks from `solis_time_zones[]` (ESP-Brookesia's list plus London, US Central and Panama) and saves; `solis_settings_set_city(name)` takes any city in `solis_cities.h`. Volume works like brightness; muting keeps the volume to come back to.
 

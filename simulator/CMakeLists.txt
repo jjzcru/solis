@@ -108,3 +108,8 @@ add_test(NAME update COMMAND test_update)
 # The clock chip's date conversion: firmware code with nothing of the board in it.
 add_executable(test_rtc test_rtc.c ../firmware/main/rtc_time.c)
 add_test(NAME rtc COMMAND test_rtc)
+
+# The saved Wi-Fi networks, and loading older versions' lists.
+add_executable(test_networks test_networks.c)
+target_link_libraries(test_networks PRIVATE solis_ui)
+add_test(NAME networks COMMAND test_networks)

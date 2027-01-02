@@ -1037,6 +1037,68 @@ int main(void)
     solis_settings_wifi_join("Solis Home", NULL);
     run_ms(2000);
 
+    /* Auto-join off: never by itself, not even the last one used... */
+    CHECK(solis_settings_wifi_auto_join("Solis Home") &&
+          solis_settings_wifi_auto_join("Cafe Libre"));
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("Wi-Fi"));
+    settle();
+    CHECK(tap_text("Saved networks"));
+    settle();
+    CHECK(tap_text("Solis Home"));
+    settle();
+    CHECK(flip_switch("Auto-join", 0));
+    CHECK(!solis_settings_wifi_auto_join("Solis Home"));
+    CHECK(connected_to("Solis Home")); /* it stays on it */
+    solis_settings_set_wifi_enabled(false);
+    solis_settings_set_wifi_enabled(true);
+    run_ms(2000);
+    CHECK(connected_to("Cafe Libre"));
+    /* ...nor searching, though it's the strongest in range... */
+    sim_wifi_network("Cafe Libre", false);
+    run_ms(SOLIS_WIFI_RETRY_MAX_MS + 5000);
+    CHECK(!connected_to("Solis Home") && solis_settings_wifi_looking());
+    /* ...but tapping it works, and it's still off afterwards. */
+    CHECK(tap_text("Join"));
+    run_ms(2000);
+    CHECK(connected_to("Solis Home"));
+    CHECK(strcmp(solis_settings_wifi_saved(0), "Solis Home") == 0);
+    CHECK(!solis_settings_wifi_auto_join("Solis Home"));
+    /* It's lost: with no other, the watch stops looking. */
+    solis_settings_wifi_set_auto_join("Cafe Libre", false);
+    sim_wifi_network("Solis Home", false);
+    run_ms(4000);
+    sim_wifi_network("Solis Home", true);
+    sim_wifi_network("Cafe Libre", true);
+    run_ms(SOLIS_WIFI_RETRY_MAX_MS + 5000);
+    CHECK(!connected_to("Solis Home") && !connected_to("Cafe Libre"));
+    CHECK(!solis_settings_wifi_looking());
+    /* Kept over a restart, which joins nothing. */
+    solis_ui_deinit();
+    solis_platform_wifi_enable(false);
+    solis_ui_init();
+    run_ms(SOLIS_WIFI_RETRY_MAX_MS);
+    CHECK(solis_settings_wifi_saved_count() == 2);
+    CHECK(!solis_settings_wifi_auto_join("Solis Home") &&
+          !solis_settings_wifi_auto_join("Cafe Libre"));
+    CHECK(solis_platform_wifi_state(NULL, 0) == SOLIS_WIFI_IDLE);
+    /* Turned on again, it's looked for at once; off while being joined, it's
+     * left. */
+    solis_settings_wifi_set_auto_join("Solis Home", true);
+    for (int i = 0; i < 100 && solis_platform_wifi_state(NULL, 0) !=
+                                   SOLIS_WIFI_CONNECTING; i++) {
+        run_ms(50);
+    }
+    CHECK(solis_platform_wifi_state(NULL, 0) == SOLIS_WIFI_CONNECTING);
+    solis_settings_wifi_set_auto_join("Solis Home", false);
+    run_ms(5000);
+    CHECK(solis_platform_wifi_state(NULL, 0) == SOLIS_WIFI_IDLE);
+    solis_settings_wifi_set_auto_join("Cafe Libre", true);
+    solis_settings_wifi_set_auto_join("Solis Home", true);
+    run_ms(5000);
+    CHECK(connected_to("Solis Home"));
+
     /* The Wi-Fi page: the signal follows the network without a redraw. */
     solis_launcher_open(&settings_app);
     settle();

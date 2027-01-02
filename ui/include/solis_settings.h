@@ -30,6 +30,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "solis_networks.h"
 #include "solis_platform.h"
 
 #define SOLIS_SETTINGS_NS "settings"
@@ -158,13 +159,14 @@ void solis_settings_set_action(const char *id);
 /* Wi-Fi. Networks are remembered once joining them works, up to
  * SOLIS_WIFI_SAVED_MAX; then the one unused for longest makes room.
  *
+ * All of this leaves out the ones whose auto-join is off.
+ *
  * Turning Wi-Fi on (here or at startup) joins the last one used. When that
  * fails, or a connection is lost and doesn't come back, the watch searches and
  * joins the strongest saved network in range, then the next if that fails. With
  * none, it searches again after SOLIS_WIFI_RETRY_MIN_MS, then after twice as
  * long each time, up to SOLIS_WIFI_RETRY_MAX_MS, and at once when the screen
  * turns on. Not after Disconnect, nor while the setup hotspot is open. */
-#define SOLIS_WIFI_SAVED_MAX 10
 #define SOLIS_WIFI_RETRY_MIN_MS 15000
 #define SOLIS_WIFI_RETRY_MAX_MS (2 * 60 * 1000)
 /* After a join the user asked for fails: time to correct the password. */
@@ -185,6 +187,11 @@ void solis_settings_wifi_disconnect(void);
 /* Erases a saved network. If it's in use, the watch leaves it and looks for
  * another one. */
 void solis_settings_wifi_forget(const char *ssid);
+/* Whether the watch may join a saved network by itself: true until turned off.
+ * Turned off, joining it still works when asked to, and stays. Turned on while
+ * not connected, the watch searches at once. */
+bool solis_settings_wifi_auto_join(const char *ssid);
+void solis_settings_wifi_set_auto_join(const char *ssid, bool on);
 /* Whether it's looking for a saved network by itself. */
 bool solis_settings_wifi_looking(void);
 

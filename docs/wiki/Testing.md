@@ -4,7 +4,7 @@
 tools/dev/sim.sh test      # or: ctest --test-dir build --output-on-failure
 ```
 
-Five test programs, in `simulator/`. They need no window, so they run on a Mac or on Linux:
+Six test programs, in `simulator/`. They need no window, so they run on a Mac or on Linux:
 
 | Test | Covers |
 | --- | --- |
@@ -13,6 +13,7 @@ Five test programs, in `simulator/`. They need no window, so they run on a Mac o
 | `test_store` | The store and its file: types, missing keys, name limits, small buffers, erase, namespaces, reloading from the file (including strings with tabs and newlines) |
 | `test_update` | The description of an [update](Updates.md): what's refused, and which version is newer |
 | `test_rtc` | The clock chip's date conversion (`rtc_time.c`): every day from 2000 to 2099, and refusing a time the chip lost or that isn't a date |
+| `test_networks` | The list of saved Wi-Fi networks, and loading the one solis 1.2.0 stored |
 
 ## Which kind of test
 

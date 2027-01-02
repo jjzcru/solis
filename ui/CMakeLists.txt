@@ -7,6 +7,7 @@ set(SOLIS_UI_SRCS
     launcher/launcher_gesture.c
     settings/solis_settings.c
     settings/solis_cities.c
+    settings/solis_networks.c
     battery/solis_battery.c
     battery/solis_battery_alert.c
     battery/solis_battery_charging.c
