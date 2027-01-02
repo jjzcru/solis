@@ -2,6 +2,7 @@
  * through the setup hotspot. */
 #include "settings_page.h"
 #include "settings_ui.h"
+#include "solis_name.h"
 
 /* ---- from a phone ---- */
 
@@ -49,9 +50,8 @@ static void build_phone(lv_obj_t *column)
     }
 
     /* A QR code phones' cameras read as "join this network". */
-    char qr[96];
-    int length = snprintf(qr, sizeof qr, "WIFI:T:WPA;S:%s;P:%s;;", portal->ssid,
-                          portal->password);
+    char qr[SOLIS_NAME_QR_MAX] = "";
+    solis_name_wifi_qr(portal->ssid, portal->password, qr, sizeof qr);
     lv_obj_t *code = lv_qrcode_create(column);
     lv_qrcode_set_size(code, 150);
     lv_qrcode_set_dark_color(code, lv_color_black());
@@ -60,13 +60,18 @@ static void build_phone(lv_obj_t *column)
     lv_obj_set_style_border_width(code, 8,
                                   0); /* the quiet zone scanners need */
     lv_obj_set_style_radius(code, 8, 0);
-    lv_qrcode_update(code, qr, (uint32_t)length);
+    lv_qrcode_update(code, qr, (uint32_t)strlen(qr));
 
     ui_note(column, "Scan with your phone's camera to join the watch's network; "
                  "the setup page opens by itself. "
                  "Or join it by hand:");
     lv_obj_t *details = ui_card(column);
-    ui_row(details, NULL, 0, "Network", portal->ssid, false);
+    /* All of it, to join by hand: a long name goes under its title. */
+    if (strlen(portal->ssid) > 12) {
+        ui_tall_row(details, "Network", portal->ssid);
+    } else {
+        ui_row(details, NULL, 0, "Network", portal->ssid, false);
+    }
     ui_row(details, NULL, 0, "Password", portal->password, false);
     /* "http://" is noise on a small screen. */
     const char *url =
@@ -151,57 +156,10 @@ static void build_join(lv_obj_t *root)
 {
     join.joining = false;
 
-    lv_obj_t *field = lv_textarea_create(root);
-    join.password = field;
-    lv_obj_set_size(field, 290, 46);
-    lv_obj_align(field, LV_ALIGN_TOP_MID, 0, UI_LIST_TOP);
-    lv_textarea_set_one_line(field, true);
-    lv_textarea_set_password_mode(field, true);
-    lv_textarea_set_max_length(field, 63);
-    lv_textarea_set_placeholder_text(field, "Password");
-    lv_obj_set_style_text_font(field, &lv_font_montserrat_16, 0);
-    lv_obj_set_style_text_color(field, lv_color_hex(TEXT_COLOR), 0);
-    lv_obj_set_style_text_color(field, lv_color_hex(SUBTLE_COLOR),
-                                LV_PART_TEXTAREA_PLACEHOLDER);
-    lv_obj_set_style_bg_color(field, lv_color_hex(CARD_COLOR), 0);
-    lv_obj_set_style_border_width(field, 0, 0);
-    lv_obj_set_style_radius(field, 12, 0);
-    lv_obj_set_style_pad_hor(field, 14, 0);
-    lv_obj_add_state(field, LV_STATE_FOCUSED); /* show the cursor */
-
-    /* The keyboard sits in the screen's widest band, around the middle: at its
-     * top and bottom edges the circle is still about 400 px across. */
-    lv_obj_t *keys = lv_keyboard_create(root);
-    lv_obj_set_size(keys, 396, 200);
-    lv_obj_align(keys, LV_ALIGN_TOP_MID, 0, UI_LIST_TOP + 56);
-    lv_keyboard_set_textarea(keys, field);
-    lv_obj_set_style_bg_opa(keys, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_pad_all(keys, 0, 0);
-    lv_obj_set_style_pad_gap(keys, 4, 0);
-    lv_obj_set_style_bg_color(keys, lv_color_hex(CARD_COLOR), LV_PART_ITEMS);
-    lv_obj_set_style_bg_color(keys, lv_color_hex(DIVIDER_COLOR),
-                              LV_PART_ITEMS | LV_STATE_PRESSED);
-    lv_obj_set_style_text_color(keys, lv_color_hex(TEXT_COLOR), LV_PART_ITEMS);
-    lv_obj_set_style_border_width(keys, 0, LV_PART_ITEMS);
-    lv_obj_set_style_shadow_width(keys, 0, LV_PART_ITEMS);
-    lv_obj_set_style_radius(keys, 8, LV_PART_ITEMS);
-    /* LVGL draws the control keys (1#, ABC, delete, ✓) as "checked". */
-    lv_obj_set_style_bg_color(keys, lv_color_hex(KEY_COLOR),
-                              LV_PART_ITEMS | LV_STATE_CHECKED);
-    lv_obj_set_style_text_color(keys, lv_color_hex(TEXT_COLOR),
-                                LV_PART_ITEMS | LV_STATE_CHECKED);
-    /* The ✓ key joins; the keyboard key goes back. */
-    lv_obj_add_event_cb(keys, on_join, LV_EVENT_READY, NULL);
-    lv_obj_add_event_cb(field, on_join, LV_EVENT_READY,
-                        NULL); /* the ↵ key tells the field */
-    lv_obj_add_event_cb(keys, on_cancel, LV_EVENT_CANCEL, NULL);
-
-    join.status = ui_text(root, "Type the password, then tap " LV_SYMBOL_OK,
-                       &lv_font_montserrat_14, SUBTLE_COLOR);
-    lv_obj_set_width(join.status, 270);
-    lv_label_set_long_mode(join.status, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_align(join.status, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(join.status, LV_ALIGN_TOP_MID, 0, UI_LIST_TOP + 264);
+    join.password = ui_typing(root, "Password", 63, on_join, on_cancel);
+    lv_textarea_set_password_mode(join.password, true);
+    join.status = ui_typing_note(
+        root, "Type the password, then tap " LV_SYMBOL_OK, SUBTLE_COLOR);
 }
 
 /* While joining from the password page: back to Wi-Fi once joined, or say so. */

@@ -5,10 +5,13 @@
 
 #include "lvgl.h"
 #include "solis_cities.h"
+#include "solis_dnd.h"
 #include "solis_log.h"
+#include "solis_name.h"
 #include "solis_platform.h"
 #include "solis_screen.h"
 #include "solis_store.h"
+#include "solis_updates.h"
 
 #define TAG "settings"
 
@@ -50,9 +53,12 @@ static bool light_auto;
 static solis_schedule_t light_times = LIGHT_TIMES;
 static bool month_first;
 static char action[32];
+static char name[SOLIS_NAME_MAX + 1] = SOLIS_NAME_DEFAULT;
 static bool wifi_on;
 static int volume = SOLIS_SETTINGS_DEFAULT_VOLUME;
 static bool muted;
+static bool charging_sound = true;
+static solis_dnd_t dnd;
 
 static int clamp_percent(int percent)
 {
@@ -160,7 +166,8 @@ static void apply_brightness(void)
     solis_platform_set_brightness(solis_settings_brightness_now());
 }
 
-void solis_settings_apply(void)
+/* All of them but Wi-Fi's. */
+static void load(void)
 {
     int32_t saved;
     brightness = solis_store_get_i32(SOLIS_SETTINGS_NS, "brightness", &saved)
@@ -197,6 +204,12 @@ void solis_settings_apply(void)
                              sizeof action)) {
         snprintf(action, sizeof action, "none");
     }
+    char saved_name[sizeof name];
+    solis_name_clean(solis_store_get_str(SOLIS_SETTINGS_NS, "name", saved_name,
+                                         sizeof saved_name)
+                         ? saved_name
+                         : "",
+                     name);
     int32_t saved_low_power;
     low_power =
         solis_store_get_i32(SOLIS_SETTINGS_NS, "low_power", &saved_low_power) &&
@@ -232,6 +245,20 @@ void solis_settings_apply(void)
     muted = solis_store_get_i32(SOLIS_SETTINGS_NS, "mute", &saved_mute) &&
             saved_mute;
     apply_volume();
+    charging_sound = load_flag("charge_snd", true);
+    int32_t saved_times = -1;
+    solis_store_get_i32(SOLIS_SETTINGS_NS, "dnd_times", &saved_times);
+    dnd = (solis_dnd_t){
+        .by_hand = load_flag("dnd", false),
+        .scheduled = load_flag("dnd_daily", false),
+        .schedule =
+            solis_schedule_unpack(saved_times, SOLIS_SETTINGS_DEFAULT_DND),
+    };
+}
+
+void solis_settings_apply(void)
+{
+    load();
     int32_t on = 0;
     load_networks();
     wifi_on = solis_platform_wifi_available() &&
@@ -401,6 +428,70 @@ void solis_settings_set_muted(bool on)
         SOLIS_LOGE(TAG, "couldn't save mute");
     }
     SOLIS_LOGI(TAG, "sound %s", on ? "muted" : "on");
+}
+
+bool solis_settings_charging_sound(void)
+{
+    return charging_sound;
+}
+
+void solis_settings_set_charging_sound(bool on)
+{
+    charging_sound = on;
+    save_flag("charge_snd", on);
+    SOLIS_LOGI(TAG, "charging sound %s", on ? "on" : "off");
+}
+
+/* ---- Do Not Disturb ---- */
+
+static solis_dnd_time_t dnd_time(void)
+{
+    solis_dnd_time_t now;
+    solis_status_t status;
+    solis_platform_status(&status);
+    now.known = solis_platform_clock(&now.epoch) && status.time_valid;
+    now.minute = status.hour * 60 + status.minute;
+    return now;
+}
+
+bool solis_settings_dnd_now(void)
+{
+    /* Without a schedule there's no need to ask for the time. */
+    return dnd.by_hand || (dnd.scheduled && solis_dnd_on(&dnd, dnd_time()));
+}
+
+void solis_settings_set_dnd(bool on)
+{
+    solis_dnd_switch(&dnd, on, dnd_time());
+    save_flag("dnd", dnd.by_hand);
+    SOLIS_LOGI(TAG, "Do Not Disturb %s", on ? "on" : "off");
+}
+
+bool solis_settings_dnd_scheduled(void)
+{
+    return dnd.scheduled;
+}
+
+void solis_settings_set_dnd_scheduled(bool on)
+{
+    dnd.scheduled = on;
+    dnd.off_until = 0;
+    save_flag("dnd_daily", on);
+}
+
+solis_schedule_t solis_settings_dnd_schedule(void)
+{
+    return dnd.schedule;
+}
+
+void solis_settings_set_dnd_schedule(solis_schedule_t schedule)
+{
+    dnd.schedule = schedule;
+    dnd.off_until = 0;
+    if (!solis_store_set_i32(SOLIS_SETTINGS_NS, "dnd_times",
+                             solis_schedule_pack(schedule))) {
+        SOLIS_LOGE(TAG, "couldn't save Do Not Disturb's times");
+    }
 }
 
 size_t solis_settings_time_zone(void)
@@ -686,6 +777,19 @@ void solis_settings_set_action(const char *id)
     snprintf(action, sizeof action, "%s", id);
     if (!solis_store_set_str(SOLIS_SETTINGS_NS, "action", action)) {
         SOLIS_LOGE(TAG, "couldn't save the action");
+    }
+}
+
+const char *solis_settings_name(void)
+{
+    return name;
+}
+
+void solis_settings_set_name(const char *typed)
+{
+    solis_name_clean(typed, name);
+    if (!solis_store_set_str(SOLIS_SETTINGS_NS, "name", name)) {
+        SOLIS_LOGE(TAG, "couldn't save the name");
     }
 }
 
@@ -986,6 +1090,49 @@ void solis_settings_wifi_forget(const char *ssid)
     }
 }
 
+bool solis_settings_wifi_forget_all(void)
+{
+    if (!solis_store_erase(SOLIS_SETTINGS_NS, "wifi_nets")) {
+        SOLIS_LOGE(TAG, "couldn't forget the networks");
+        return false;
+    }
+    memset(&networks, 0, sizeof networks);
+    networks.version = NETWORKS_VERSION;
+    memset(&pending, 0, sizeof pending); /* a join under way isn't saved */
+    solis_settings_wifi_disconnect();
+    SOLIS_LOGI(TAG, "forgot every network");
+    return true;
+}
+
+/* ---- starting again ---- */
+
+bool solis_settings_reset(void)
+{
+    static const char *const keep[] = {"wifi_nets", "wifi_on"};
+    solis_settings_set_airplane(false); /* and Wi-Fi comes back, if it does */
+    bool ok = solis_store_erase_ns(SOLIS_SETTINGS_NS, keep,
+                                   sizeof keep / sizeof keep[0]);
+    if (zone.timer) {
+        lv_timer_delete(zone.timer);
+        zone.timer = NULL;
+    }
+    load();
+    solis_updates_set_auto(true); /* kept with the updates, but a setting too */
+    SOLIS_LOGI(TAG, "settings %s", ok ? "reset" : "not all reset");
+    return ok;
+}
+
+bool solis_settings_erase_everything(void)
+{
+    SOLIS_LOGW(TAG, "erasing everything");
+    if (!solis_store_erase_all()) {
+        SOLIS_LOGE(TAG, "couldn't erase everything");
+        return false;
+    }
+    solis_platform_restart(); /* at once: nothing may save again before it */
+    return true;
+}
+
 /* ---- the setup hotspot ---- */
 
 static void portal_tick(lv_timer_t *timer)
@@ -1037,7 +1184,7 @@ bool solis_settings_portal_start(void)
     if (!wifi_on) {
         solis_settings_set_wifi_enabled(true);
     }
-    if (!solis_platform_portal_start(&portal.info)) {
+    if (!solis_platform_portal_start(name, &portal.info)) {
         SOLIS_LOGE(TAG, "couldn't start the setup hotspot");
         return false;
     }

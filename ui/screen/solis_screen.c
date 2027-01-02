@@ -183,7 +183,7 @@ void solis_screen_set_on(bool want)
 
 void solis_screen_light_up(uint32_t ms, int percent)
 {
-    if (!on) {
+    if (!on && !solis_settings_dnd_now()) {
         solis_screen_set_on(true);
         fade_to((float)percent / 100.0f, SOLIS_SCREEN_FADE_GLANCE_MS);
         lit_at = lv_tick_get();

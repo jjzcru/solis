@@ -180,7 +180,9 @@ typedef struct {
     char url[32]; /* where the page is */
 } solis_portal_t;
 
-bool solis_platform_portal_start(solis_portal_t *out);
+/* The hotspot is called after the watch's name, and something that's always the
+ * same for this watch and different for others (solis_name_ssid). */
+bool solis_platform_portal_start(const char *name, solis_portal_t *out);
 void solis_platform_portal_stop(void);
 /* Devices joined to the hotspot (simulator: 1 once the page has been used). */
 int solis_platform_portal_clients(void);

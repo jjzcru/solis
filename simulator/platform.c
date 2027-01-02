@@ -17,6 +17,7 @@
 #include "sim_platform.h"
 #include "solis_chime.h"
 #include "solis_log.h"
+#include "solis_name.h"
 #include "solis_portal.h"
 #include "solis_platform.h"
 
@@ -145,12 +146,12 @@ static unsigned sim_random(void)
     return arc4random();
 }
 
-bool solis_platform_portal_start(solis_portal_t *out)
+bool solis_platform_portal_start(const char *name, solis_portal_t *out)
 {
     if (solis_platform_wifi_state(NULL, 0) == SOLIS_WIFI_OFF) {
         return false;
     }
-    snprintf(out->ssid, sizeof out->ssid, "Solis-SIM");
+    solis_name_ssid(name, "SIM", out->ssid);
     solis_portal_make_password(out->password, 10, sim_random);
     snprintf(out->url, sizeof out->url, "http://localhost:%d", PORTAL_PORT);
 
@@ -916,7 +917,8 @@ void solis_platform_update_keep(void)
     updates.kept++;
 }
 
-/* Nothing restarts: it's as if the new version had just started. */
+/* Nothing restarts here: for the updates it's as if the new version had just
+ * started. The simulator with a window starts itself again (main.c). */
 void solis_platform_restart(void)
 {
     updates.restarts++;

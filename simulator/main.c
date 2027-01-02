@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <SDL2/SDL.h>
 
@@ -231,6 +232,12 @@ int main(int argc, char **argv)
         sim_battery_poll();
         if (sim_powered_off()) {
             return 0;
+        }
+        if (sim_restarts()) {
+            SDL_Quit();
+            execv(argv[0], argv);
+            perror("restart");
+            return 1;
         }
         uint32_t wait_ms = lv_timer_handler();
         SDL_Delay(LV_CLAMP(1, wait_ms, 10));

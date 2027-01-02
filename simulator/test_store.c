@@ -72,6 +72,27 @@ int main(void)
     CHECK(!solis_store_get_i32("face", "taps", &n));
     CHECK(solis_store_erase("face", "never"));
 
+    /* A whole namespace but what's to be kept, whatever the order and type. */
+    static const char *const keep[] = {"nets", "on"};
+    CHECK(solis_store_set_i32("settings", "a", 1));
+    CHECK(solis_store_set_blob("settings", "nets", &in, sizeof in));
+    CHECK(solis_store_set_str("settings", "b", "x"));
+    CHECK(solis_store_set_i32("settings", "on", 1));
+    CHECK(solis_store_set_i32("settings", "c", 1));
+    CHECK(solis_store_erase_ns("settings", keep, 2));
+    CHECK(!solis_store_get_i32("settings", "a", &n));
+    CHECK(!solis_store_get_str("settings", "b", text, sizeof text));
+    CHECK(!solis_store_get_i32("settings", "c", &n));
+    CHECK(solis_store_get_i32("settings", "on", &n) && n == 1);
+    size = sizeof out;
+    CHECK(solis_store_get_blob("settings", "nets", &out, &size) &&
+          memcmp(&in, &out, sizeof in) == 0);
+    CHECK(solis_store_get_i32("counter", "taps", &n) && n == -7);
+    CHECK(solis_store_erase_ns("settings", NULL, 0));
+    CHECK(!solis_store_get_i32("settings", "on", &n));
+    CHECK(solis_store_erase_ns("never", NULL, 0));
+    CHECK(!solis_store_erase_ns("sixteen_chars_xx", NULL, 0));
+
     /* With a file, values survive reopening; awkward strings included. */
     char path[] = "/tmp/solis-store-test-XXXXXX";
     int fd = mkstemp(path);
@@ -91,6 +112,15 @@ int main(void)
     memset(&out, 0, sizeof out);
     CHECK(solis_store_get_blob("pet", "state", &out, &size) &&
           memcmp(&in, &out, sizeof in) == 0);
+    /* Erasing everything reaches the file too, and the store still works. */
+    CHECK(solis_store_erase_all());
+    sim_store_open(path);
+    CHECK(!solis_store_get_i32("counter", "taps", &n));
+    CHECK(solis_store_set_i32("counter", "new", 7));
+    sim_store_open(path);
+    CHECK(!solis_store_get_i32("counter", "taps", &n));
+    CHECK(!solis_store_get_str("notes", "line", text, sizeof text));
+    CHECK(solis_store_get_i32("counter", "new", &n) && n == 7);
     sim_store_open(NULL);
     unlink(path);
 
