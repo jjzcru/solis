@@ -45,6 +45,12 @@ void settings_describe_rows(const settings_page_t *const *pages, size_t count,
                             char *out, size_t size);
 #define SETTINGS_COUNT(pages) (sizeof(pages) / sizeof(pages)[0])
 
+/* Opens a page to choose a time of day, in minutes since midnight. `picked` is
+ * called if one is set; either way it goes back to `back`. */
+void settings_pick_time(const char *name, int minute,
+                        const settings_page_t *back,
+                        void (*picked)(int minute));
+
 /* Used by more than one page. */
 const char *settings_wifi_summary(char *out, size_t size);
 const char *settings_battery_text(char *out, size_t size);

@@ -254,3 +254,75 @@ void ui_unavailable(lv_obj_t *column, const settings_page_t *page,
     lv_obj_set_style_opa(r, LV_OPA_50, 0);
     ui_note(column, why);
 }
+
+/* ---- wheels ---- */
+
+lv_obj_t *ui_wheel(lv_obj_t *parent, const char *options, int selected,
+                   int32_t width)
+{
+    lv_obj_t *roller = lv_roller_create(parent);
+    lv_roller_set_options(roller, options, LV_ROLLER_MODE_NORMAL);
+    lv_obj_set_style_bg_opa(roller, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(roller, 0, 0);
+    lv_obj_set_style_text_font(roller, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_color(roller, lv_color_hex(SUBTLE_COLOR), 0);
+    lv_obj_set_style_text_line_space(roller, 16, 0);
+    lv_obj_set_style_bg_color(roller, lv_color_hex(DIVIDER_COLOR),
+                              LV_PART_SELECTED);
+    lv_obj_set_style_text_font(roller, &lv_font_montserrat_24,
+                               LV_PART_SELECTED);
+    lv_obj_set_style_text_color(roller, lv_color_hex(TEXT_COLOR),
+                                LV_PART_SELECTED);
+    lv_roller_set_visible_row_count(roller, 3);
+    lv_roller_set_selected(roller, (uint32_t)selected, LV_ANIM_OFF);
+    lv_obj_set_width(roller, width);
+    /* At either end it stops, and doesn't scroll the page. */
+    lv_obj_remove_flag(roller, LV_OBJ_FLAG_SCROLL_CHAIN_VER);
+    return roller;
+}
+
+lv_obj_t *ui_number_wheel(lv_obj_t *parent, int first, int count, int digits,
+                          int selected, int32_t width)
+{
+    char options[60 * 3 + 1];
+    size_t n = 0;
+    for (int i = 0; i < count; i++) {
+        n += (size_t)snprintf(options + n, sizeof options - n, "%s%0*d",
+                              i ? "\n" : "", digits, first + i);
+    }
+    return ui_wheel(parent, options, LV_CLAMP(0, selected - first, count - 1),
+                    width);
+}
+
+lv_obj_t *ui_wheel_card(lv_obj_t *column)
+{
+    lv_obj_t *c = ui_card(column);
+    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(c, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+    return c;
+}
+
+void ui_time_wheels(lv_obj_t *c, ui_time_wheels_t *out, int minute)
+{
+    int hour = minute / 60;
+    if (solis_settings_24_hour()) {
+        out->hour = ui_number_wheel(c, 0, 24, 2, hour, 90);
+        out->minute = ui_number_wheel(c, 0, 60, 2, minute % 60, 90);
+        out->half = NULL;
+    } else {
+        out->hour = ui_wheel(c, "12\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11",
+                             hour % 12, 90);
+        out->minute = ui_number_wheel(c, 0, 60, 2, minute % 60, 90);
+        out->half = ui_wheel(c, "AM\nPM", hour / 12, 90);
+    }
+}
+
+int ui_picked_time(const ui_time_wheels_t *wheels)
+{
+    int hour = (int)lv_roller_get_selected(wheels->hour);
+    if (wheels->half) { /* 12, 1, 2 ... 11 */
+        hour += lv_roller_get_selected(wheels->half) ? 12 : 0;
+    }
+    return hour * 60 + (int)lv_roller_get_selected(wheels->minute);
+}
