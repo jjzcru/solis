@@ -6,6 +6,7 @@
 #include <time.h>
 
 #include "sim_platform.h"
+#include "solis_name.h"
 #include "solis_battery.h"
 #include "solis_chime.h"
 #include "solis_launcher.h"
@@ -1157,6 +1158,57 @@ int main(void)
     swipe_back();
     settle();
     CHECK(!solis_settings_portal());
+    /* It's called after the watch, whose name is typed in About. */
+    CHECK(strcmp(solis_settings_name(), "Solis") == 0);
+    solis_launcher_close_all();
+    settle();
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("General"));
+    settle();
+    CHECK(tap_text("About"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Solis"));
+    CHECK(tap_text("Name"));
+    settle();
+    lv_obj_t *typed = find_class(lv_screen_active(), &lv_textarea_class);
+    lv_obj_t *name_keys = find_class(lv_screen_active(), &lv_keyboard_class);
+    CHECK(typed && name_keys);
+    CHECK(strcmp(lv_textarea_get_text(typed), "Solis") == 0);
+    CHECK(!lv_textarea_get_password_mode(typed));
+    /* The keyboard key, and going back, leave it as it was. */
+    lv_textarea_set_text(typed, "Nobody");
+    lv_obj_send_event(name_keys, LV_EVENT_CANCEL, NULL);
+    settle();
+    CHECK(has_label(lv_screen_active(), "Solis"));
+    CHECK(strcmp(solis_settings_name(), "Solis") == 0);
+    CHECK(tap_text("Name"));
+    settle();
+    typed = find_class(lv_screen_active(), &lv_textarea_class);
+    name_keys = find_class(lv_screen_active(), &lv_keyboard_class);
+    lv_textarea_set_text(typed, "");
+    lv_textarea_add_text(typed, "The longest name there can be, and more");
+    CHECK(strlen(lv_textarea_get_text(typed)) == SOLIS_NAME_MAX);
+    lv_textarea_set_text(typed, " Ana's watch ");
+    lv_obj_send_event(name_keys, LV_EVENT_READY, NULL);
+    settle();
+    CHECK(has_label(lv_screen_active(), "Ana's watch"));
+    solis_ui_deinit();
+    solis_ui_init();
+    settle();
+    CHECK(strcmp(solis_settings_name(), "Ana's watch") == 0);
+    run_ms(3000); /* Wi-Fi joins again */
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("Wi-Fi"));
+    settle();
+    CHECK(tap_text("Set up from phone"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Ana's watch-SIM"));
+    swipe_back();
+    settle();
+    solis_settings_set_name("");
+    CHECK(strcmp(solis_settings_name(), "Solis") == 0);
     /* ...so does the app going to the background... */
     CHECK(tap_text("Set up from phone"));
     settle();
@@ -2039,6 +2091,88 @@ int main(void)
     run_ms(1500);
     CHECK(lv_color_eq(lv_obj_get_style_bg_color(lv_screen_active(), 0),
                       dark_bg));
+    /* Automatic: light from 7:00 to 19:00, until told otherwise. */
+    size_t zone_before = solis_settings_time_zone();
+    bool hours_before = solis_settings_24_hour();
+    solis_settings_set_24_hour(true);
+    solis_settings_set_time_zone(0); /* UTC */
+    const int64_t midnight = 1798675200; /* 2026-12-31 */
+    solis_platform_set_clock(midnight + 12 * 3600);
+    CHECK(!solis_settings_light_auto());
+    solis_launcher_close_all();
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("Appearance"));
+    settle();
+    CHECK(!has_label(lv_screen_active(), "Light from"));
+    CHECK(tap_text("Automatic"));
+    settle();
+    CHECK(solis_settings_light_auto() && solis_settings_light());
+    CHECK(has_label(lv_screen_active(), "Light from") &&
+          has_label(lv_screen_active(), "07:00") &&
+          has_label(lv_screen_active(), "19:00"));
+    CHECK(lv_obj_get_style_bg_color(lv_screen_active(), 0).red > 200);
+    /* It changes by itself, on a page that's open... */
+    solis_platform_set_clock(midnight + 19 * 3600 - 30);
+    run_ms(1500);
+    CHECK(solis_settings_light());
+    solis_platform_set_clock(midnight + 19 * 3600);
+    run_ms(1500);
+    CHECK(!solis_settings_light());
+    CHECK(lv_color_eq(lv_obj_get_style_bg_color(lv_screen_active(), 0),
+                      dark_bg));
+    /* ...though not under a wheel being turned. */
+    CHECK(tap_text("Dark from"));
+    settle();
+    lv_obj_t *dark_hour = find_class(lv_screen_active(), &lv_roller_class);
+    CHECK(dark_hour && lv_roller_get_selected(dark_hour) == 19);
+    lv_roller_set_selected(dark_hour, 20, LV_ANIM_OFF);
+    solis_platform_set_clock(midnight + 12 * 3600);
+    run_ms(1500);
+    CHECK(solis_settings_light());
+    CHECK(find_class(lv_screen_active(), &lv_roller_class) == dark_hour);
+    CHECK(tap_text("Set"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "20:00"));
+    CHECK(lv_obj_get_style_bg_color(lv_screen_active(), 0).red > 200);
+    /* And at home. */
+    solis_launcher_home();
+    solis_platform_set_clock(midnight + 20 * 3600);
+    run_ms(1500);
+    CHECK(lv_color_eq(lv_obj_get_style_bg_color(lv_screen_active(), 0),
+                      dark_bg));
+    /* Without the time, whichever it was stays, after a restart too. */
+    solis_platform_set_clock(midnight + 12 * 3600);
+    run_ms(1500);
+    CHECK(solis_settings_light());
+    sim_clock(0, false);
+    solis_ui_deinit();
+    solis_ui_init();
+    run_ms(2500);
+    CHECK(solis_settings_light() && solis_settings_light_auto());
+    CHECK(solis_settings_light_times().to == 20 * 60);
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(has_label(lv_screen_active(), "Automatic"));
+    CHECK(tap_text("Appearance"));
+    settle();
+    CHECK(has_label(lv_screen_active(),
+                    "The clock isn't set, so it stays as it is. Set it in "
+                    "General, Date & Time, or connect to Wi-Fi."));
+    sim_clock(0, true);
+    /* By hand again, it stays. */
+    solis_platform_set_clock(midnight + 12 * 3600);
+    run_ms(1500); /* the note goes */
+    CHECK(tap_text("Dark"));
+    run_ms(1500);
+    CHECK(!solis_settings_light() && !solis_settings_light_auto());
+    solis_ui_deinit();
+    solis_ui_init();
+    run_ms(1500);
+    CHECK(!solis_settings_light() && !solis_settings_light_auto());
+    solis_settings_set_time_zone(zone_before);
+    solis_settings_set_24_hour(hours_before);
+    run_ms(SOLIS_UPDATES_KEEP_MS + 1500); /* this start's, checked below */
     solis_launcher_close_all();
     solis_launcher_open(&settings_app);
     settle();

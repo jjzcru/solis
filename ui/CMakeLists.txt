@@ -7,6 +7,7 @@ set(SOLIS_UI_SRCS
     launcher/launcher_gesture.c
     settings/solis_settings.c
     settings/solis_cities.c
+    settings/solis_name.c
     settings/solis_schedule.c
     settings/solis_dnd.c
     battery/solis_battery.c
@@ -28,6 +29,7 @@ set(SOLIS_UI_SRCS
     apps/settings/page_sound.c
     apps/settings/page_dnd.c
     apps/settings/page_general.c
+    apps/settings/page_name.c
     apps/settings/page_update.c
     apps/settings/page_date_time.c
     apps/settings/page_time.c

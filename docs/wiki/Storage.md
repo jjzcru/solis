@@ -58,7 +58,8 @@ NVS, ESP-IDF's key-value store, in the `nvs` partition (24 KB, room for several 
 | 24-hour time | `settings`/`h24` (integer, 0 or 1) | 1 |
 | Month before the day in dates | `settings`/`month_first` (integer, 0 or 1) | 0 |
 | Airplane Mode, and whether Wi-Fi comes back after it | `settings`/`airplane`, `settings`/`air_wifi` (integers, 0 or 1) | 0 |
-| Light appearance | `settings`/`light` (integer, 0 or 1) | 0 |
+| Light appearance | `settings`/`light` (integer, 0 or 1); in Automatic, the last one shown | 0 |
+| Automatic appearance, and when it's light: from × 1440 + to, in minutes since midnight | `settings`/`light_auto` (integer, 0 or 1), `settings`/`light_times` (integer) | 0, 7:00 to 19:00 |
 | What holding BOOT does: `none`, `mute`, `dnd`, `low_power`, `airplane`, or `app:` and an app's id | `settings`/`action` (string) | `none` |
 | Screen timeout, seconds (0 never) | `settings`/`timeout` (integer) | 30 |
 | Raise to wake | `settings`/`raise` (integer, 0 or 1) | 1 |
@@ -67,6 +68,7 @@ NVS, ESP-IDF's key-value store, in the `nvs` partition (24 KB, room for several 
 | Low Power Mode | `settings`/`low_power` (integer, 0 or 1) | 0 |
 | Volume, 0–100 % | `settings`/`volume` (integer) | 60 |
 | Muted | `settings`/`mute` (integer, 0 or 1) | 0 |
+| The watch's name | `settings`/`name` (string, up to 27 bytes) | `Solis` |
 | Charging sound | `settings`/`charge_snd` (integer, 0 or 1) | 1 |
 | Do Not Disturb, turned on by hand | `settings`/`dnd` (integer, 0 or 1) | 0 |
 | Do Not Disturb every day, and when: from × 1440 + to, in minutes since midnight | `settings`/`dnd_daily` (integer, 0 or 1), `settings`/`dnd_times` (integer) | 0, 22:00 to 07:00 |

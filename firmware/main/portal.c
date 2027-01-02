@@ -27,6 +27,7 @@
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "lwip/inet.h"
+#include "solis_name.h"
 #include "solis_platform.h"
 #include "solis_portal.h"
 
@@ -139,7 +140,7 @@ static void announce_page(const char *url)
     esp_netif_dhcps_start(ap_netif);
 }
 
-bool solis_platform_portal_start(solis_portal_t *out)
+bool solis_platform_portal_start(const char *name, solis_portal_t *out)
 {
     if (running) {
         return true;
@@ -163,11 +164,13 @@ bool solis_platform_portal_start(solis_portal_t *out)
     }
     ap_on = true;
 
-    /* "Solis-" and the end of the hotspot's address: the same each time for
-     * this watch, different from the next one. */
+    /* The watch's name and the end of the hotspot's address: the same each time
+     * for this watch, different from the next one. */
     uint8_t mac[6];
     esp_wifi_get_mac(WIFI_IF_AP, mac);
-    snprintf(out->ssid, sizeof out->ssid, "Solis-%02X%02X", mac[4], mac[5]);
+    char tail[SOLIS_NAME_TAIL_MAX + 1];
+    snprintf(tail, sizeof tail, "%02X%02X", mac[4], mac[5]);
+    solis_name_ssid(name, tail, out->ssid);
     solis_portal_make_password(out->password, 10, random_number);
 
     wifi_config_t config = {0};

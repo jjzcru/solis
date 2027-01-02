@@ -13,10 +13,17 @@ static void build_about(lv_obj_t *column)
     lv_obj_set_style_pad_ver(hero, 14, 0);
     lv_obj_set_style_pad_row(hero, 4, 0);
     ui_text(hero, SOLIS_ICON_SPHERE, &solis_icons_48, TEXT_COLOR);
-    ui_text(hero, "Solis", &lv_font_montserrat_28, TEXT_COLOR);
+    lv_obj_t *own_name =
+        ui_text(hero, solis_settings_name(), &lv_font_montserrat_28, TEXT_COLOR);
+    lv_obj_set_width(own_name, COLUMN_WIDTH - 24); /* a long one wraps */
+    lv_label_set_long_mode(own_name, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(own_name, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_t *board = ui_text(hero, "Waveshare ESP32-S3\nTouch AMOLED 1.75\"",
                            &lv_font_montserrat_14, SUBTLE_COLOR);
     lv_obj_set_style_text_align(board, LV_TEXT_ALIGN_CENTER, 0);
+
+    static const settings_page_t *const own[] = {&settings_name_page};
+    settings_rows(ui_card(column), own, SETTINGS_COUNT(own));
 
     ui_caption(column, "System");
     lv_obj_t *system = ui_card(column);
