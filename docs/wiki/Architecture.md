@@ -92,6 +92,8 @@ The root `CMakeLists.txt` only does `add_subdirectory(simulator)`, which does `a
 
 LVGL isn't thread-safe, so: **only the LVGL task touches LVGL objects.**
 
+That task has 12 KB of stack (`UI_STACK` in `firmware/main/main.c`), of which about 5 KB were left after a tour of Settings and the apps. Large local arrays in `ui/` go `static` or in `lv_malloc`: running out crashes the board, and the simulator can't show it.
+
 - Everything in `ui/` runs inside LVGL (event callbacks and `lv_timer`s), so it never takes a lock.
 - On the board, `bsp_display_lock()` / `bsp_display_unlock()` guard LVGL for code outside it.
 - **Driver callbacks hand events over instead of handling them in place.** A button, a sensor interrupt or a network event takes the lock only to call `lv_async_call(fn, data)`, and `fn` runs later in the LVGL task. Doing UI work in the callback's own task isn't just a race: it runs on that task's stack. The `esp_timer` task has 3.5 KB, and a BOOT press that rendered the home transition there once overflowed it.
