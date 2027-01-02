@@ -25,6 +25,7 @@
  *   light        0 or 1                  "settings"/"light"
  *   month first  0 or 1                  "settings"/"month_first"
  *   action       solis_action.h          "settings"/"action"
+ *   name         solis_name.h            "settings"/"name"
  *   don't disturb  0 or 1                "settings"/"dnd"
  *   ... daily    0 or 1                  "settings"/"dnd_daily"
  *                from when to when       "settings"/"dnd_times" (solis_schedule.h)
@@ -177,6 +178,11 @@ void solis_settings_set_month_first(bool on);
 /* What holding BOOT does: an id from solis_action.h, "none" by default. */
 const char *solis_settings_action(void);
 void solis_settings_set_action(const char *id);
+
+/* The watch's name, "Solis" until it's changed. Setting it tidies it, as
+ * solis_name_clean does. The setup hotspot is called after it. */
+const char *solis_settings_name(void);
+void solis_settings_set_name(const char *typed);
 
 /* Wi-Fi. Networks are remembered once joining them works, up to
  * SOLIS_WIFI_SAVED_MAX; then the one unused for longest makes room.

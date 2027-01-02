@@ -40,11 +40,17 @@ It stays on a network that works, even if a stronger saved one is near. Networks
 
 `look_tick` in `ui/settings/solis_settings.c` does this. In tests, `sim_wifi_network()` takes a network out of range and `sim_wifi_signal()` changes its strength.
 
+### The watch's name
+
+Settings → General → About → **Name**: "Solis" until it's changed. The setup hotspot is called after it, followed by `-` and the last two bytes of its MAC address, so two watches with the same name still have different networks.
+
+Wi-Fi allows a network's name 32 bytes. The ending takes 5, so the watch's name has up to 27, and the keyboard stops there. Spaces around it are dropped, and an empty name is "Solis" again. The rules, and the text of the QR code (where `;`, `,`, `:`, `"` and `\` have to be escaped), are in `ui/settings/solis_name.c`.
+
 ### Set up from phone
 
 Wi-Fi passwords are often too long to type on a 1.75" keyboard. **Set up from phone** opens a *setup hotspot*: the watch's own Wi-Fi network, alongside its normal connection, where a phone's browser shows a page to choose the network.
 
-1. The watch shows a QR code, the hotspot's name (`Solis-` and the last two bytes of its MAC address, e.g. `Solis-416D`) and a password, new each time.
+1. The watch shows a QR code, the hotspot's name ([the watch's](#the-watchs-name) and the last two bytes of its MAC address, e.g. `Solis-416D`) and a password, new each time.
 2. The phone's camera reads the QR code and joins. The setup page opens by itself; if not, open `http://192.168.4.1`.
 3. Choose the network and type the password on the phone. The page and the watch show the result.
 4. The network goes through the same join as the keyboard, so it's saved only if joining works. After a wrong password the hotspot stays open for another try.

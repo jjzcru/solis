@@ -67,6 +67,7 @@ NVS, ESP-IDF's key-value store, in the `nvs` partition (24 KB, room for several 
 | Low Power Mode | `settings`/`low_power` (integer, 0 or 1) | 0 |
 | Volume, 0–100 % | `settings`/`volume` (integer) | 60 |
 | Muted | `settings`/`mute` (integer, 0 or 1) | 0 |
+| The watch's name | `settings`/`name` (string, up to 27 bytes) | `Solis` |
 | Charging sound | `settings`/`charge_snd` (integer, 0 or 1) | 1 |
 | Do Not Disturb, turned on by hand | `settings`/`dnd` (integer, 0 or 1) | 0 |
 | Do Not Disturb every day, and when: from × 1440 + to, in minutes since midnight | `settings`/`dnd_daily` (integer, 0 or 1), `settings`/`dnd_times` (integer) | 0, 22:00 to 07:00 |
