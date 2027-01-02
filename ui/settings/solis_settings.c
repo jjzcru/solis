@@ -5,6 +5,7 @@
 
 #include "lvgl.h"
 #include "solis_cities.h"
+#include "solis_dnd.h"
 #include "solis_log.h"
 #include "solis_platform.h"
 #include "solis_screen.h"
@@ -50,6 +51,7 @@ static char action[32];
 static bool wifi_on;
 static int volume = SOLIS_SETTINGS_DEFAULT_VOLUME;
 static bool muted;
+static solis_dnd_t dnd;
 
 static int clamp_percent(int percent)
 {
@@ -225,6 +227,14 @@ void solis_settings_apply(void)
     muted = solis_store_get_i32(SOLIS_SETTINGS_NS, "mute", &saved_mute) &&
             saved_mute;
     apply_volume();
+    int32_t saved_times = -1;
+    solis_store_get_i32(SOLIS_SETTINGS_NS, "dnd_times", &saved_times);
+    dnd = (solis_dnd_t){
+        .by_hand = load_flag("dnd", false),
+        .scheduled = load_flag("dnd_daily", false),
+        .schedule =
+            solis_schedule_unpack(saved_times, SOLIS_SETTINGS_DEFAULT_DND),
+    };
     int32_t on = 0;
     load_networks();
     wifi_on = solis_platform_wifi_available() &&
@@ -394,6 +404,58 @@ void solis_settings_set_muted(bool on)
         SOLIS_LOGE(TAG, "couldn't save mute");
     }
     SOLIS_LOGI(TAG, "sound %s", on ? "muted" : "on");
+}
+
+/* ---- Do Not Disturb ---- */
+
+static solis_dnd_time_t dnd_time(void)
+{
+    solis_dnd_time_t now;
+    solis_status_t status;
+    solis_platform_status(&status);
+    now.known = solis_platform_clock(&now.epoch) && status.time_valid;
+    now.minute = status.hour * 60 + status.minute;
+    return now;
+}
+
+bool solis_settings_dnd_now(void)
+{
+    /* Without a schedule there's no need to ask for the time. */
+    return dnd.by_hand || (dnd.scheduled && solis_dnd_on(&dnd, dnd_time()));
+}
+
+void solis_settings_set_dnd(bool on)
+{
+    solis_dnd_switch(&dnd, on, dnd_time());
+    save_flag("dnd", dnd.by_hand);
+    SOLIS_LOGI(TAG, "Do Not Disturb %s", on ? "on" : "off");
+}
+
+bool solis_settings_dnd_scheduled(void)
+{
+    return dnd.scheduled;
+}
+
+void solis_settings_set_dnd_scheduled(bool on)
+{
+    dnd.scheduled = on;
+    dnd.off_until = 0;
+    save_flag("dnd_daily", on);
+}
+
+solis_schedule_t solis_settings_dnd_schedule(void)
+{
+    return dnd.schedule;
+}
+
+void solis_settings_set_dnd_schedule(solis_schedule_t schedule)
+{
+    dnd.schedule = schedule;
+    dnd.off_until = 0;
+    if (!solis_store_set_i32(SOLIS_SETTINGS_NS, "dnd_times",
+                             solis_schedule_pack(schedule))) {
+        SOLIS_LOGE(TAG, "couldn't save Do Not Disturb's times");
+    }
 }
 
 size_t solis_settings_time_zone(void)

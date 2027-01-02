@@ -39,6 +39,20 @@ On a lit screen it fades in over what's there, and out again, in 200 ms.
 
 On a dark screen it's a glance, as on an iPhone: it fades in to 60 % of full as the eye sees it (about a third of the light), the ring fills, and it fades back to black before closing, so the page under it is never seen. Touching the watch, pressing a button or raising it meanwhile wakes it: the light fades up to full and the screen stays on for the usual timeout. That's `solis_screen_light_up(ms, percent)` and `solis_screen_wake_fully()` in `ui/screen/solis_screen.c`.
 
+## Do Not Disturb
+
+Settings → **Do Not Disturb**, or the Action Button. While it's on there's a moon beside the clock on Home, and:
+
+- **sounds that play by themselves don't** (the charging chime). Those you ask for, such as the test sound, still play;
+- **the screen doesn't light up by itself.** Plugging the cable into a dark watch shows nothing. On a lit one, the charging screen comes at once, without its chime;
+- **the low battery alert makes no exception:** on a lit screen it shows; a dark one stays dark, and the alert is there once the screen is turned on.
+
+Raise to wake, Tap to wake and the buttons work as always: those aren't the watch acting by itself.
+
+It's on **by hand**, until turned off, or **every day** between two times, which may cross midnight; the same time twice is all day. Turned off by hand during those hours, it stays off until they're over and comes back the next day (after a restart, at once). Without the time there's no telling, so until the clock is set the schedule does nothing, and its page says so.
+
+`ui/settings/solis_dnd.c` has the rules, and `solis_schedule.c` the part of a day; neither draws, and each has its own tests. Code about to make a sound or light the screen by itself asks `solis_settings_dnd_now()`; `solis_screen_light_up()` already does.
+
 ## Low Power Mode
 
 Settings → Battery, or the alert's button. While it's on:

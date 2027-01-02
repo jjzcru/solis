@@ -57,7 +57,7 @@ NVS, ESP-IDF's key-value store, in the `nvs` partition (24 KB, room for several 
 | Month before the day in dates | `settings`/`month_first` (integer, 0 or 1) | 0 |
 | Airplane Mode, and whether Wi-Fi comes back after it | `settings`/`airplane`, `settings`/`air_wifi` (integers, 0 or 1) | 0 |
 | Light appearance | `settings`/`light` (integer, 0 or 1) | 0 |
-| What holding BOOT does: `none`, `mute`, `low_power`, `airplane`, or `app:` and an app's id | `settings`/`action` (string) | `none` |
+| What holding BOOT does: `none`, `mute`, `dnd`, `low_power`, `airplane`, or `app:` and an app's id | `settings`/`action` (string) | `none` |
 | Screen timeout, seconds (0 never) | `settings`/`timeout` (integer) | 30 |
 | Raise to wake | `settings`/`raise` (integer, 0 or 1) | 1 |
 | Tap to wake | `settings`/`tap` (integer, 0 or 1) | 1 |
@@ -65,6 +65,8 @@ NVS, ESP-IDF's key-value store, in the `nvs` partition (24 KB, room for several 
 | Low Power Mode | `settings`/`low_power` (integer, 0 or 1) | 0 |
 | Volume, 0–100 % | `settings`/`volume` (integer) | 60 |
 | Muted | `settings`/`mute` (integer, 0 or 1) | 0 |
+| Do Not Disturb, turned on by hand | `settings`/`dnd` (integer, 0 or 1) | 0 |
+| Do Not Disturb every day, and when: from × 1440 + to, in minutes since midnight | `settings`/`dnd_daily` (integer, 0 or 1), `settings`/`dnd_times` (integer) | 0, 22:00 to 07:00 |
 | Wi-Fi on | `settings`/`wifi_on` (integer, 0 or 1) | 0 |
 | The saved networks, up to 10 | `settings`/`wifi_nets` (a blob; `wifi_ssid` and `wifi_pass` from older versions are moved into it) | none |
 

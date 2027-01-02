@@ -8,6 +8,7 @@ set(SOLIS_UI_SRCS
     settings/solis_settings.c
     settings/solis_cities.c
     settings/solis_schedule.c
+    settings/solis_dnd.c
     battery/solis_battery.c
     battery/solis_battery_alert.c
     battery/solis_battery_charging.c
@@ -25,6 +26,7 @@ set(SOLIS_UI_SRCS
     apps/settings/page_battery.c
     apps/settings/page_display.c
     apps/settings/page_sound.c
+    apps/settings/page_dnd.c
     apps/settings/page_general.c
     apps/settings/page_update.c
     apps/settings/page_date_time.c

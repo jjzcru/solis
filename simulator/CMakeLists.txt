@@ -113,3 +113,8 @@ add_test(NAME rtc COMMAND test_rtc)
 add_executable(test_schedule test_schedule.c)
 target_link_libraries(test_schedule PRIVATE solis_ui)
 add_test(NAME schedule COMMAND test_schedule)
+
+# When Do Not Disturb is on.
+add_executable(test_dnd test_dnd.c)
+target_link_libraries(test_dnd PRIVATE solis_ui)
+add_test(NAME dnd COMMAND test_dnd)

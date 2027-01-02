@@ -2186,6 +2186,155 @@ int main(void)
     run_ms(300);
     CHECK(lv_obj_get_child_count(lv_layer_top()) == on_top - 1);
 
+    /* Do Not Disturb, by hand: a moon beside the clock... */
+    solis_settings_set_screen_timeout(0);
+    solis_settings_set_24_hour(true);
+    solis_settings_set_time_zone(0); /* UTC */
+    solis_platform_set_clock(1798753260); /* 2026-12-31 21:41 UTC */
+    sim_battery(80, false, false);
+    run_ms(1500);
+    CHECK(!shows(SOLIS_ICON_MOON_FILL));
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("Do Not Disturb"));
+    settle();
+    CHECK(!has_label(lv_screen_active(), "From"));
+    CHECK(flip_switch("Do Not Disturb", 0));
+    CHECK(solis_settings_dnd_now());
+    solis_launcher_home();
+    run_ms(1500);
+    CHECK(shows(SOLIS_ICON_MOON_FILL) && clock_centred());
+    /* ...no chime when the cable goes in, so its screen comes at once... */
+    int silent = sim_sounds_played();
+    sim_battery(80, true, true);
+    run_ms(600);
+    CHECK(solis_battery_charging_visible());
+    run_ms(SOLIS_BATTERY_CHARGING_MS + 500);
+    CHECK(sim_sounds_played() == silent);
+    /* ...and nothing at all on a dark one. */
+    sim_battery(80, false, false);
+    run_ms(1500);
+    solis_screen_set_on(false);
+    run_ms(SOLIS_SCREEN_FADE_OUT_MS + 100);
+    sim_battery(80, true, true);
+    for (int i = 0; i < 50; i++) {
+        run_ms(100);
+        CHECK(!sim_screen_on() && !solis_battery_charging_visible());
+    }
+    CHECK(sim_sounds_played() == silent);
+    /* A low battery doesn't light it either: the alert waits there. */
+    sim_battery(25, false, false);
+    run_ms(1500);
+    sim_battery(20, false, false);
+    run_ms(1500);
+    CHECK(solis_battery_alert_visible() && !sim_screen_on());
+    solis_ui_button(SOLIS_BUTTON_PWR, SOLIS_PRESS_CLICK);
+    run_ms(SOLIS_SCREEN_FADE_IN_MS + 100);
+    CHECK(sim_screen_on() && solis_battery_alert_visible());
+    solis_battery_alert_close();
+    /* On a lit one it shows, as ever. */
+    sim_battery(10, false, false);
+    run_ms(1500);
+    CHECK(solis_battery_alert_visible());
+    solis_battery_alert_close();
+    CHECK(sim_sounds_played() == silent);
+    /* A sound the user asks for still plays. */
+    solis_launcher_open(&settings_app);
+    settle();
+    swipe_back();
+    settle();
+    CHECK(has_label(lv_screen_active(), "On"));
+    CHECK(tap_text("Sound"));
+    settle();
+    CHECK(tap_text("Play test sound"));
+    CHECK(sim_sounds_played() == silent + 1);
+    /* It's kept, and turns off by hand. */
+    solis_ui_deinit();
+    solis_ui_init();
+    settle();
+    CHECK(solis_settings_dnd_now());
+    solis_settings_set_dnd(false);
+    CHECK(!solis_settings_dnd_now());
+    /* Every day: from 22:00 at first, then from 21:30, which is now. */
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("Do Not Disturb"));
+    settle();
+    CHECK(flip_switch("Every day", 0));
+    CHECK(has_label(lv_screen_active(), "22:00"));
+    CHECK(has_label(lv_screen_active(), "07:00"));
+    CHECK(!solis_settings_dnd_now());
+    CHECK(tap_text("From"));
+    settle();
+    lv_obj_t *hour_wheel = find_class(lv_screen_active(), &lv_roller_class);
+    CHECK(hour_wheel && lv_roller_get_selected(hour_wheel) == 22);
+    lv_roller_set_selected(hour_wheel, 21, LV_ANIM_OFF);
+    lv_roller_set_selected(lv_obj_get_sibling(hour_wheel, 1), 30, LV_ANIM_OFF);
+    CHECK(tap_text("Set"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "21:30"));
+    CHECK(solis_settings_dnd_now());
+    /* Back from a wheel without setting it changes nothing. */
+    CHECK(tap_text("To"));
+    settle();
+    swipe_back();
+    settle();
+    CHECK(solis_settings_dnd_schedule().to == 7 * 60);
+    /* With AM and PM: to 3:30 PM, then back. */
+    solis_settings_set_24_hour(false);
+    CHECK(tap_text("To"));
+    settle();
+    hour_wheel = find_class(lv_screen_active(), &lv_roller_class);
+    CHECK(hour_wheel && lv_roller_get_selected(hour_wheel) == 7);
+    lv_roller_set_selected(hour_wheel, 3, LV_ANIM_OFF);
+    lv_roller_set_selected(lv_obj_get_sibling(hour_wheel, 1), 30, LV_ANIM_OFF);
+    lv_roller_set_selected(lv_obj_get_sibling(hour_wheel, 2), 1, LV_ANIM_OFF);
+    CHECK(tap_text("Set"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "3:30 PM"));
+    CHECK(solis_settings_dnd_schedule().to == 15 * 60 + 30);
+    solis_settings_set_24_hour(true);
+    solis_settings_set_dnd_schedule((solis_schedule_t){21 * 60 + 30, 7 * 60});
+    /* Off by hand for tonight; on again tomorrow. */
+    CHECK(flip_switch("Do Not Disturb", 0));
+    CHECK(!solis_settings_dnd_now());
+    solis_platform_set_clock(1798753260 + 9 * 60 * 60); /* 06:41 */
+    CHECK(!solis_settings_dnd_now());
+    solis_platform_set_clock(1798753260 + 24 * 60 * 60);
+    CHECK(solis_settings_dnd_now());
+    /* Kept; and with the clock lost, it does nothing and says why. */
+    sim_clock(0, false);
+    solis_ui_deinit();
+    solis_ui_init();
+    settle();
+    CHECK(solis_settings_dnd_scheduled() && !solis_settings_dnd_now());
+    CHECK(solis_settings_dnd_schedule().from == 21 * 60 + 30);
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("Do Not Disturb"));
+    settle();
+    CHECK(has_label(lv_screen_active(),
+                    "The clock isn't set, so this does nothing yet. Set it in "
+                    "General, Date & Time, or connect to Wi-Fi."));
+    solis_settings_set_dnd_scheduled(false);
+    sim_clock(0, true);
+    /* The Action Button switches it. */
+    solis_settings_set_action("dnd");
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_LONG);
+    run_ms(200);
+    CHECK(solis_settings_dnd_now());
+    CHECK(has_label(lv_layer_top(), "Do Not Disturb on"));
+    solis_ui_button(SOLIS_BUTTON_BOOT, SOLIS_PRESS_LONG);
+    run_ms(200);
+    CHECK(!solis_settings_dnd_now());
+    solis_settings_set_action("none");
+    solis_launcher_close_all();
+    settle();
+    sim_battery(80, true, true); /* forget how low it has been */
+    run_ms(SOLIS_BATTERY_CHARGING_MS + 1500);
+    sim_battery(80, false, false);
+    run_ms(1500);
+
     /* Torn down with one of these showing. */
     sim_battery(15, false, false);
     run_ms(1500);
