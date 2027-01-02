@@ -77,3 +77,21 @@ void ui_action_row(lv_obj_t *card, const char *title, uint32_t color,
 void ui_option(lv_obj_t *card, const char *icon, uint32_t icon_color,
                const char *title, bool selected, lv_event_cb_t cb, int value);
 int ui_picked(lv_event_t *e);
+
+/* ---- wheels ---- */
+
+/* A card that holds wheels side by side, and a wheel in it: its options are
+ * separated by line breaks. */
+lv_obj_t *ui_wheel_card(lv_obj_t *column);
+lv_obj_t *ui_wheel(lv_obj_t *card, const char *options, int selected,
+                   int32_t width);
+/* One of numbers, each with at least `digits` digits. */
+lv_obj_t *ui_number_wheel(lv_obj_t *card, int first, int count, int digits,
+                          int selected, int32_t width);
+/* The wheels for a time of day, in minutes since midnight: 24-hour, or with
+ * AM and PM, as chosen in Date & Time. */
+typedef struct {
+    lv_obj_t *hour, *minute, *half; /* half: AM/PM, or NULL */
+} ui_time_wheels_t;
+void ui_time_wheels(lv_obj_t *card, ui_time_wheels_t *out, int minute);
+int ui_picked_time(const ui_time_wheels_t *wheels);

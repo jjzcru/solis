@@ -68,6 +68,8 @@ const settings_page_t settings_alerts_page = {
 2. Declare it at the end of `settings_page.h`.
 3. Add it to its parent's list: `page_home.c` for the menu, `page_general.c` for General.
 
+To ask for a time of day, call `settings_pick_time()`: it opens a page with wheels and comes back.
+
 If what it shows can change by itself, `describe` writes that as text, and the page is built again when the text changes. `update` is for what moves without a redraw, such as the Wi-Fi signal.
 
 ## Adding an app
