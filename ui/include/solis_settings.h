@@ -25,6 +25,9 @@
  *   light        0 or 1                  "settings"/"light"
  *   month first  0 or 1                  "settings"/"month_first"
  *   action       solis_action.h          "settings"/"action"
+ *   don't disturb  0 or 1                "settings"/"dnd"
+ *   ... daily    0 or 1                  "settings"/"dnd_daily"
+ *                from when to when       "settings"/"dnd_times" (solis_schedule.h)
  *   networks     the networks joined     "settings"/"wifi_nets" (a blob)
  */
 
@@ -32,6 +35,7 @@
 #include <stddef.h>
 
 #include "solis_platform.h"
+#include "solis_schedule.h"
 
 #define SOLIS_SETTINGS_NS "settings"
 #define SOLIS_SETTINGS_DEFAULT_BRIGHTNESS 70
@@ -102,6 +106,19 @@ void solis_settings_set_muted(bool muted);
  * comes at once. */
 bool solis_settings_charging_sound(void);
 void solis_settings_set_charging_sound(bool on);
+
+/* Do Not Disturb: sounds that play by themselves don't, and the screen doesn't
+ * light up by itself. By hand, or every day during a schedule, which needs the
+ * clock to be set; solis_dnd.h has the rules. */
+#define SOLIS_SETTINGS_DEFAULT_DND                                             \
+    ((solis_schedule_t){.from = 22 * 60, .to = 7 * 60})
+bool solis_settings_dnd_now(void); /* whether it's in force */
+/* By hand. Off during the schedule is until the next day's. */
+void solis_settings_set_dnd(bool on);
+bool solis_settings_dnd_scheduled(void);
+void solis_settings_set_dnd_scheduled(bool on);
+solis_schedule_t solis_settings_dnd_schedule(void);
+void solis_settings_set_dnd_schedule(solis_schedule_t schedule);
 
 /* The time zone: one of solis_time_zones, or any city (solis_cities.h). */
 /* Index into solis_time_zones; solis_time_zone_count if it's a city. */
@@ -209,6 +226,16 @@ void solis_settings_portal_stop(void);
 const solis_portal_t *solis_settings_portal(void);
 /* The last network submitted from the phone ("" if none yet). */
 const char *solis_settings_portal_joining(void);
+
+/* Settings -> General -> Transfer or Reset. Each is false if the store failed. */
+/* Every setting as it came. Keeps Wi-Fi as it is, with its saved networks, and
+ * the apps' data. Ends Airplane Mode as its switch does. */
+bool solis_settings_reset(void);
+/* Erases every saved network, and leaves the one in use. Wi-Fi stays on. */
+bool solis_settings_wifi_forget_all(void);
+/* Everything in the store, then restarts: only comes back if it couldn't (or in
+ * the simulator, where the program starts again a moment later). */
+bool solis_settings_erase_everything(void);
 
 /* Stops what solis_settings_apply started, for solis_ui_deinit. */
 void solis_settings_stop(void);

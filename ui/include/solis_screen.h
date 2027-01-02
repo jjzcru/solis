@@ -33,7 +33,7 @@ void solis_screen_set_on(bool on);
  * again after `ms` unless it's touched or a button is pressed, even with the
  * timeout at never. It fades in to `percent` of full, as the eye sees it: under
  * 100 it's a glance, and a touch, a button or raising the watch then fades it up
- * the rest of the way. Does nothing if it's on already. */
+ * the rest of the way. Does nothing if it's on already, or in Do Not Disturb. */
 void solis_screen_light_up(uint32_t ms, int percent);
 /* Wakes it fully if it lit up by itself. False if it hadn't. */
 bool solis_screen_wake_fully(void);

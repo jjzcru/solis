@@ -135,8 +135,13 @@ static void on_sound_over(lv_timer_t *t)
 void solis_battery_charging_begin(int percent)
 {
     solis_battery_charging_close();
-    if (!solis_settings_charging_sound() || !solis_platform_sound_available() ||
-        solis_settings_muted() || solis_settings_volume() == 0) {
+    bool quiet = solis_settings_dnd_now();
+    if (quiet && !solis_screen_is_on()) {
+        return; /* it mustn't light up, so there's nothing to show it on */
+    }
+    if (quiet || !solis_settings_charging_sound() ||
+        !solis_platform_sound_available() || solis_settings_muted() ||
+        solis_settings_volume() == 0) {
         solis_battery_charging_show(percent);
         return;
     }
