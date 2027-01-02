@@ -18,6 +18,7 @@
  *   low power    0 or 1                  "settings"/"low_power"
  *   volume       0..100 percent          "settings"/"volume"
  *   muted        0 or 1                  "settings"/"mute"
+ *   charge chime 0 or 1                  "settings"/"charge_snd"
  *   Wi-Fi on     0 or 1                  "settings"/"wifi_on"
  *   airplane     0 or 1                  "settings"/"airplane"
  *                and Wi-Fi comes back after it   "settings"/"air_wifi"
@@ -100,6 +101,11 @@ int solis_settings_volume(void);
 void solis_settings_set_volume(int percent, bool save);
 bool solis_settings_muted(void);
 void solis_settings_set_muted(bool muted);
+
+/* The chime when the cable goes in. On by default; off, the charging screen
+ * comes at once. */
+bool solis_settings_charging_sound(void);
+void solis_settings_set_charging_sound(bool on);
 
 /* Do Not Disturb: sounds that play by themselves don't, and the screen doesn't
  * light up by itself. By hand, or every day during a schedule, which needs the

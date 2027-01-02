@@ -1669,6 +1669,43 @@ int main(void)
     CHECK(solis_battery_charging_visible());
     solis_settings_set_muted(false);
     run_ms(SOLIS_BATTERY_CHARGING_MS + 500);
+    /* Nor with the charging sound turned off, which the other sounds aren't. */
+    sim_battery(31, false, false);
+    run_ms(1500);
+    CHECK(solis_settings_charging_sound()); /* on at first */
+    solis_launcher_open(&settings_app);
+    settle();
+    while (!has_label(lv_screen_active(), "Bluetooth")) {
+        swipe_back();
+        settle();
+    }
+    CHECK(tap_text("Sound"));
+    settle();
+    CHECK(flip_switch("Charging sound", 0));
+    CHECK(!solis_settings_charging_sound());
+    int32_t charging_saved = 1;
+    CHECK(solis_store_get_i32(SOLIS_SETTINGS_NS, "charge_snd",
+                              &charging_saved) &&
+          charging_saved == 0);
+    int sounds_before = sim_sounds_played();
+    sim_battery(31, true, true);
+    run_ms(600);
+    CHECK(solis_battery_charging_visible());
+    run_ms(SOLIS_BATTERY_CHARGING_MS + 500);
+    CHECK(sim_sounds_played() == sounds_before);
+    CHECK(tap_text("Play test sound"));
+    CHECK(sim_sounds_played() == sounds_before + 1);
+    CHECK(flip_switch("Charging sound", 0));
+    sim_battery(31, false, false);
+    run_ms(1500);
+    sim_battery(31, true, true);
+    run_ms(600);
+    CHECK(!solis_battery_charging_visible()); /* the sound first, again */
+    CHECK(sim_sounds_played() == sounds_before + 2 &&
+          sim_last_sound() == SOLIS_SOUND_CHARGING);
+    run_ms(SOLIS_BATTERY_CHARGING_MS + 1500);
+    solis_launcher_close_all();
+    settle();
     /* On a dark screen it fades in dimly, then back to black; it only closes
      * once it's dark, so what's under it is never seen. */
     const int chosen = sim_brightness();
@@ -1944,9 +1981,12 @@ int main(void)
     CHECK(!solis_settings_wifi_is_saved("Cafe 0"));
     CHECK(solis_settings_wifi_is_saved("Cafe 1"));
     /* All of it is kept. */
+    solis_settings_set_charging_sound(false);
     solis_ui_deinit();
     solis_ui_init();
     settle();
+    CHECK(!solis_settings_charging_sound());
+    solis_settings_set_charging_sound(true);
     CHECK(!solis_settings_24_hour() && solis_settings_time_zone_auto());
     CHECK(strcmp(solis_settings_time_zone_name(), "Madrid") == 0);
     CHECK(strcmp(getenv("TZ"), "CET-1CEST,M3.5.0,M10.5.0/3") == 0);

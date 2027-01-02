@@ -52,6 +52,7 @@ static char action[32];
 static bool wifi_on;
 static int volume = SOLIS_SETTINGS_DEFAULT_VOLUME;
 static bool muted;
+static bool charging_sound = true;
 static solis_dnd_t dnd;
 
 static int clamp_percent(int percent)
@@ -229,6 +230,7 @@ static void load(void)
     muted = solis_store_get_i32(SOLIS_SETTINGS_NS, "mute", &saved_mute) &&
             saved_mute;
     apply_volume();
+    charging_sound = load_flag("charge_snd", true);
     int32_t saved_times = -1;
     solis_store_get_i32(SOLIS_SETTINGS_NS, "dnd_times", &saved_times);
     dnd = (solis_dnd_t){
@@ -411,6 +413,18 @@ void solis_settings_set_muted(bool on)
         SOLIS_LOGE(TAG, "couldn't save mute");
     }
     SOLIS_LOGI(TAG, "sound %s", on ? "muted" : "on");
+}
+
+bool solis_settings_charging_sound(void)
+{
+    return charging_sound;
+}
+
+void solis_settings_set_charging_sound(bool on)
+{
+    charging_sound = on;
+    save_flag("charge_snd", on);
+    SOLIS_LOGI(TAG, "charging sound %s", on ? "on" : "off");
 }
 
 /* ---- Do Not Disturb ---- */
