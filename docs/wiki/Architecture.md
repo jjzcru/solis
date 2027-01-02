@@ -40,6 +40,7 @@ The rule that keeps this working: **nothing in `ui/` includes ESP-IDF, SDL or OS
 | `solis_platform_storage()` | The running image's length, `nvs_get_stats` and the flash chip's size | Made-up sizes |
 | `solis_platform_memory()` | `heap_caps_get_free_size` / `_total_size` | `false`: the Mac's memory says nothing about the board's |
 | `solis_platform_motion()` | The QMI8658 accelerometer and gyroscope, in screen axes. See [Motion and Buttons](Motion-and-Buttons.md) | A pretend watch tilted and spun with the keyboard |
+| `solis_platform_restart()` | `esp_restart` | The program starts itself again (tests count them, `sim_restarts`) |
 | `solis_store_*()` | NVS (`store.c`). See [Storage](Storage.md) | A table saved to `<build>/solis-store.txt` (`store.c`) |
 | `solis_log()` | Passed to `ESP_LOGx`. See [Logging](Logging.md) | Printed in the same format to stderr |
 
