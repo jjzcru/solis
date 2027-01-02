@@ -35,11 +35,12 @@ The rule that keeps this working: **nothing in `ui/` includes ESP-IDF, SDL or OS
 | `solis_platform_set_time_auto()`, `_set_clock()` | SNTP started or stopped (`wifi.c`); `settimeofday` | Remembered for the tests (`sim_time_auto`); an offset from the Mac's clock |
 | `solis_platform_time_zone_find()`, `_found()` | One HTTPS request to ipinfo.io on its own task (`zone.c`); the UI polls for the outcome. See [Date and Time](Date-and-Time.md) | The Mac's own time zone after a second, with no request (tests choose it with `sim_time_zone`) |
 | `solis_platform_wifi_*()` | ESP-IDF Wi-Fi as a station; events update state under a lock and the UI polls it, so no Wi-Fi callback runs on the UI's task. Once joined, SNTP sets the clock | Four pretend networks: "Solis Home" (password `solis1234`), "Cafe Libre" (open), two that refuse every password; scans and joins take about a second |
-| `solis_platform_portal_*()` | The setup hotspot (`firmware/main/portal.c`): AP+STA, a WPA2 network named `Solis-` + the end of its MAC with a random password, DHCP option 114, a DNS server that answers every name with the watch (`dns_server.c`, from ESP-IDF's captive portal example), and `esp_http_server` | The same page on `http://localhost:8080`, served from the settings timer (no thread); tests call `sim_portal_request` |
+| `solis_platform_portal_*()` | The setup hotspot (`firmware/main/portal.c`): AP+STA, a WPA2 network named after the watch + the end of its MAC (`solis_name_ssid`) with a random password, DHCP option 114, a DNS server that answers every name with the watch (`dns_server.c`, from ESP-IDF's captive portal example), and `esp_http_server` | The same page on `http://localhost:8080`, served from the settings timer (no thread); tests call `sim_portal_request` |
 | `solis_platform_sound_available()`, `_set_volume()`, `_play()` | The ES8311 codec through the BSP; a sound task opens the codec per sound, so the amplifier is off between sounds | The Mac's speakers through SDL (tests count sounds instead) |
 | `solis_platform_storage()` | The running image's length, `nvs_get_stats` and the flash chip's size | Made-up sizes |
 | `solis_platform_memory()` | `heap_caps_get_free_size` / `_total_size` | `false`: the Mac's memory says nothing about the board's |
 | `solis_platform_motion()` | The QMI8658 accelerometer and gyroscope, in screen axes. See [Motion and Buttons](Motion-and-Buttons.md) | A pretend watch tilted and spun with the keyboard |
+| `solis_platform_restart()` | `esp_restart` | The program starts itself again (tests count them, `sim_restarts`) |
 | `solis_store_*()` | NVS (`store.c`). See [Storage](Storage.md) | A table saved to `<build>/solis-store.txt` (`store.c`) |
 | `solis_log()` | Passed to `ESP_LOGx`. See [Logging](Logging.md) | Printed in the same format to stderr |
 
@@ -71,7 +72,7 @@ endif()
 | `firmware/build/solis.bin` | `tools/dev/fw.sh build` (`idf.py build`) | ESP-IDF, FreeRTOS, the BSP, LVGL, `ui/` as a component, `firmware/main/` | Flashing the board |
 | `build/simulator/solis_sim` | `tools/dev/sim.sh build` (CMake at the root) | LVGL + SDL, `ui/`, the simulator's platform | Running the UI in a window |
 | `build/simulator/solis_sim_hot` + `…/ui/libsolis_ui_hot.so` | same | The executable holds LVGL, SDL and the platform; the library only `ui/` | [Hot Reload](Hot-Reload.md) |
-| `build/simulator/test_ui`, `test_face`, `test_store`, `test_update`, `test_rtc`, `test_networks` | same | See [Testing](Testing.md) | `ctest` |
+| `build/simulator/test_ui`, `test_face`, `test_store`, `test_update`, `test_rtc`, `test_networks`, `test_schedule`, `test_name`, `test_dnd` | same | See [Testing](Testing.md) | `ctest` |
 
 The root `CMakeLists.txt` only does `add_subdirectory(simulator)`, which does `add_subdirectory(../ui ui)`. `simulator/` is also a complete CMake project on its own (`cd simulator && cmake -B build`). The firmware reaches `ui/` through `EXTRA_COMPONENT_DIRS "../ui"`, and gets LVGL from `ui/idf_component.yml` (9.5.0, the same tag the simulator fetches).
 
@@ -90,6 +91,8 @@ The root `CMakeLists.txt` only does `add_subdirectory(simulator)`, which does `a
 ## Threading
 
 LVGL isn't thread-safe, so: **only the LVGL task touches LVGL objects.**
+
+That task has 12 KB of stack (`UI_STACK` in `firmware/main/main.c`), of which about 5 KB were left after a tour of Settings and the apps. Large local arrays in `ui/` go `static` or in `lv_malloc`: running out crashes the board, and the simulator can't show it.
 
 - Everything in `ui/` runs inside LVGL (event callbacks and `lv_timer`s), so it never takes a lock.
 - On the board, `bsp_display_lock()` / `bsp_display_unlock()` guard LVGL for code outside it.

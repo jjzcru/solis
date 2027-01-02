@@ -93,7 +93,7 @@ Until the sixth, the running version hasn't been touched, and failing any of the
 
 - The private half is only in `firmware/update-key.pem`, readable by your user alone. Git ignores it (`.gitignore`), and it's never built into the firmware or sent to the watch.
 - It isn't encrypted there: anyone who can read your files can copy it.
-- The public half is in the firmware and in the watch's storage. It isn't a secret.
+- The public half is in the firmware and in the watch's storage. It isn't a secret. Settings → General → Transfer or Reset → Erase Everything removes it from the storage, but a firmware built on your Mac puts it back when it starts. To stop trusting a Mac, install a release from GitHub, then erase everything.
 
 ### What this doesn't protect against
 

@@ -45,11 +45,17 @@ The list and how it's stored are in `ui/settings/solis_networks.c`. What 1.2.0 s
 
 `look_tick` in `ui/settings/solis_settings.c` does this. In tests, `sim_wifi_network()` takes a network out of range and `sim_wifi_signal()` changes its strength.
 
+### The watch's name
+
+Settings → General → About → **Name**: "Solis" until it's changed. The setup hotspot is called after it, followed by `-` and the last two bytes of its MAC address, so two watches with the same name still have different networks.
+
+Wi-Fi allows a network's name 32 bytes. The ending takes 5, so the watch's name has up to 27, and the keyboard stops there. Spaces around it are dropped, and an empty name is "Solis" again. The rules, and the text of the QR code (where `;`, `,`, `:`, `"` and `\` have to be escaped), are in `ui/settings/solis_name.c`.
+
 ### Set up from phone
 
 Wi-Fi passwords are often too long to type on a 1.75" keyboard. **Set up from phone** opens a *setup hotspot*: the watch's own Wi-Fi network, alongside its normal connection, where a phone's browser shows a page to choose the network.
 
-1. The watch shows a QR code, the hotspot's name (`Solis-` and the last two bytes of its MAC address, e.g. `Solis-416D`) and a password, new each time.
+1. The watch shows a QR code, the hotspot's name ([the watch's](#the-watchs-name) and the last two bytes of its MAC address, e.g. `Solis-416D`) and a password, new each time.
 2. The phone's camera reads the QR code and joins. The setup page opens by itself; if not, open `http://192.168.4.1`.
 3. Choose the network and type the password on the phone. The page and the watch show the result.
 4. The network goes through the same join as the keyboard, so it's saved only if joining works. After a wrong password the hotspot stays open for another try.
@@ -100,7 +106,7 @@ A scan takes 1.2 s and a join 1 s, on LVGL's clock. Set up from phone serves the
 
 ## Sound
 
-The Sound page has **volume** (applies while dragging; on release it saves and plays the chime at the new level), **mute** (keeps the volume to come back to), and **Play test sound**.
+The Sound page has **volume** (applies while dragging; on release it saves and plays the chime at the new level), **mute** (keeps the volume to come back to), **Play test sound**, and **Charging sound**: whether the chime plays when the cable goes in. It's on by default; off, the charging screen comes at once, as when muted.
 
 - `firmware/main/sound.c`: the ES8311 codec and amplifier through the BSP (`bsp_audio_codec_speaker_init`, then `esp_codec_dev`). Sounds are worked out once, at startup, and play on their own task, ahead of drawing: worked out as they played, they broke up during animations. The codec is opened for each sound and closed after, so the amplifier is off (silent, and not drawing power) in between.
 - `ui/include/solis_chime.h`: the sounds' samples: the test chime (A5 and E6, struck) and the charging chime (E5 and B5, swelling into one soft sound), which plays when the cable goes in. To change one, edit its line in the table there. Shared by the board and the simulator so both sound the same.

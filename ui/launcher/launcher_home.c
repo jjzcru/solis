@@ -26,6 +26,7 @@ static bool drawn_light;
 static lv_obj_t *airplane_label;
 static lv_obj_t *wifi_label;
 static lv_obj_t *clock_label;
+static lv_obj_t *moon_label; /* Do Not Disturb */
 /* The battery, as on an iPhone: a body filled up to the level, and the tip on
  * its right. The number (with battery percentage on) and the bolt (charging) go
  * inside, so it takes the same space whatever it shows. */
@@ -161,6 +162,7 @@ void launcher_home_refresh_status(void)
 
     lv_obj_set_flag(airplane_label, LV_OBJ_FLAG_HIDDEN,
                     !solis_settings_airplane());
+    lv_obj_set_flag(moon_label, LV_OBJ_FLAG_HIDDEN, !solis_settings_dnd_now());
     if (status.wifi_level < 0) {
         lv_obj_add_flag(wifi_label, LV_OBJ_FLAG_HIDDEN);
     } else {
@@ -213,6 +215,12 @@ static void create_status_bar(lv_obj_t *screen)
     lv_obj_set_style_text_font(clock_label, &lv_font_montserrat_24, 0);
 
     lv_obj_t *right = create_bar_side(bar, LV_FLEX_ALIGN_START);
+    /* Beside the clock, as on an iPhone. Small: with the battery after it, both
+     * have to stay inside the circle. */
+    lv_obj_set_style_pad_column(right, 6, 0);
+    moon_label = lv_label_create(right);
+    lv_obj_set_style_text_font(moon_label, &solis_icons_21, 0);
+    lv_label_set_text(moon_label, SOLIS_ICON_MOON_FILL);
     create_gauge(right);
 
     paint();

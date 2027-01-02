@@ -13,7 +13,8 @@
  * even with Auto-lock at "Never": nobody may be looking. */
 #define SOLIS_BATTERY_ALERT_LIT_MS 15000
 
-/* Shows it, or updates the one showing. */
+/* Shows it, or updates the one showing. In Do Not Disturb a dark screen stays
+ * dark, and it's there once the screen is turned on. */
 void solis_battery_alert_show(int percent);
 void solis_battery_alert_close(void);
 bool solis_battery_alert_visible(void);

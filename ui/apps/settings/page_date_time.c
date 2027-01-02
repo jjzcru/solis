@@ -109,57 +109,11 @@ static void build_date_time(lv_obj_t *column)
 
 /* Setting the clock by hand: a wheel for each part. */
 static struct {
-    lv_obj_t *hour, *minute, *half, *day, *month, *year; /* half: AM/PM */
+    ui_time_wheels_t time;
+    lv_obj_t *day, *month, *year;
 } wheels;
 #define FIRST_YEAR 2025 /* before it, the clock counts as not set */
 #define YEARS 25
-
-static lv_obj_t *wheel(lv_obj_t *parent, const char *options, int selected,
-                       int32_t width)
-{
-    lv_obj_t *roller = lv_roller_create(parent);
-    lv_roller_set_options(roller, options, LV_ROLLER_MODE_NORMAL);
-    lv_obj_set_style_bg_opa(roller, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(roller, 0, 0);
-    lv_obj_set_style_text_font(roller, &lv_font_montserrat_24, 0);
-    lv_obj_set_style_text_color(roller, lv_color_hex(SUBTLE_COLOR), 0);
-    lv_obj_set_style_text_line_space(roller, 16, 0);
-    lv_obj_set_style_bg_color(roller, lv_color_hex(DIVIDER_COLOR),
-                              LV_PART_SELECTED);
-    lv_obj_set_style_text_font(roller, &lv_font_montserrat_24,
-                               LV_PART_SELECTED);
-    lv_obj_set_style_text_color(roller, lv_color_hex(TEXT_COLOR),
-                                LV_PART_SELECTED);
-    lv_roller_set_visible_row_count(roller, 3);
-    lv_roller_set_selected(roller, (uint32_t)selected, LV_ANIM_OFF);
-    lv_obj_set_width(roller, width);
-    /* At either end it stops, and doesn't scroll the page. */
-    lv_obj_remove_flag(roller, LV_OBJ_FLAG_SCROLL_CHAIN_VER);
-    return roller;
-}
-
-/* A wheel of numbers, each with at least `digits` digits. */
-static lv_obj_t *number_wheel(lv_obj_t *parent, int first, int count,
-                              int digits, int selected, int32_t width)
-{
-    char options[60 * 3 + 1];
-    size_t n = 0;
-    for (int i = 0; i < count; i++) {
-        n += (size_t)snprintf(options + n, sizeof options - n, "%s%0*d",
-                              i ? "\n" : "", digits, first + i);
-    }
-    return wheel(parent, options, LV_CLAMP(0, selected - first, count - 1),
-                 width);
-}
-
-static lv_obj_t *wheel_card(lv_obj_t *column)
-{
-    lv_obj_t *c = ui_card(column);
-    lv_obj_set_flex_flow(c, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(c, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER);
-    return c;
-}
 
 static int days_in(int month, int year) /* month 0..11 */
 {
@@ -171,15 +125,12 @@ static int days_in(int month, int year) /* month 0..11 */
 static void on_set_time(lv_event_t *e)
 {
     (void)e;
-    int hour = (int)lv_roller_get_selected(wheels.hour);
-    if (wheels.half) { /* 12, 1, 2 ... 11 */
-        hour += lv_roller_get_selected(wheels.half) ? 12 : 0;
-    }
+    int time = ui_picked_time(&wheels.time);
     int month = (int)lv_roller_get_selected(wheels.month);
     int year = FIRST_YEAR + (int)lv_roller_get_selected(wheels.year);
     int day = (int)lv_roller_get_selected(wheels.day) + 1;
-    struct tm local = {.tm_hour = hour,
-                       .tm_min = (int)lv_roller_get_selected(wheels.minute),
+    struct tm local = {.tm_hour = time / 60,
+                       .tm_min = time % 60,
                        .tm_mday = LV_MIN(day, days_in(month, year)),
                        .tm_mon = month,
                        .tm_year = year - 1900,
@@ -195,26 +146,17 @@ static void build_set_time(lv_obj_t *column)
         now = (struct tm){.tm_hour = 12, .tm_mday = 1, .tm_year = 2027 - 1900};
     }
 
-    lv_obj_t *c = wheel_card(column);
-    if (solis_settings_24_hour()) {
-        wheels.hour = number_wheel(c, 0, 24, 2, now.tm_hour, 90);
-        wheels.minute = number_wheel(c, 0, 60, 2, now.tm_min, 90);
-        wheels.half = NULL;
-    } else {
-        wheels.hour = wheel(c, "12\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11",
-                            now.tm_hour % 12, 90);
-        wheels.minute = number_wheel(c, 0, 60, 2, now.tm_min, 90);
-        wheels.half = wheel(c, "AM\nPM", now.tm_hour / 12, 90);
-    }
+    ui_time_wheels(ui_wheel_card(column), &wheels.time,
+                   now.tm_hour * 60 + now.tm_min);
 
-    c = wheel_card(column);
-    wheels.day = number_wheel(c, 1, 31, 1, now.tm_mday, 80);
-    wheels.month = wheel(c,
+    lv_obj_t *c = ui_wheel_card(column);
+    wheels.day = ui_number_wheel(c, 1, 31, 1, now.tm_mday, 80);
+    wheels.month = ui_wheel(c,
                          "Jan\nFeb\nMar\nApr\nMay\nJun\nJul\nAug\nSep\n"
                          "Oct\nNov\nDec",
                          now.tm_mon, 100);
     wheels.year =
-        number_wheel(c, FIRST_YEAR, YEARS, 4, now.tm_year + 1900, 110);
+        ui_number_wheel(c, FIRST_YEAR, YEARS, 4, now.tm_year + 1900, 110);
 
     ui_action_row(ui_card(column), "Set", ACCENT_COLOR, on_set_time);
 }

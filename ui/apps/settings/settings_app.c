@@ -23,6 +23,7 @@ static lv_obj_t *column_now; /* its scrolling list, if it has one */
 static const settings_page_t *current;
 static lv_timer_t *refresh_timer;
 static char shown[512]; /* what it was built from: its `describe` */
+static bool shown_light; /* and the appearance */
 
 static void on_back(lv_event_t *e)
 {
@@ -158,6 +159,7 @@ void settings_show(const settings_page_t *page)
     header(page->title ? page->title : page->name, page->parent != NULL);
     page->build(page->bare ? root : list());
     describe(shown, sizeof shown);
+    shown_light = solis_settings_light();
     if (scroll && column_now) {
         lv_obj_update_layout(root);
         lv_obj_scroll_to_y(column_now, scroll, LV_ANIM_OFF);
@@ -172,7 +174,11 @@ static void refresh(lv_timer_t *timer)
     }
     char now[sizeof shown];
     describe(now, sizeof now);
-    if (strcmp(now, shown) != 0) {
+    /* A change of appearance waits where something half done would be lost: what's
+     * being typed, or a wheel being turned. */
+    bool repaint =
+        shown_light != solis_settings_light() && !current->starts_over;
+    if (repaint || strcmp(now, shown) != 0) {
         settings_show(current);
     }
 }
