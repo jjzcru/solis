@@ -77,3 +77,12 @@ void ui_action_row(lv_obj_t *card, const char *title, uint32_t color,
 void ui_option(lv_obj_t *card, const char *icon, uint32_t icon_color,
                const char *title, bool selected, lv_event_cb_t cb, int value);
 int ui_picked(lv_event_t *e);
+
+/* ---- typing, on a page that's `bare` ---- */
+
+/* A line to type in, which it returns, and the keyboard: `done` when its tick is
+ * tapped, `cancel` for the key that puts it away. */
+lv_obj_t *ui_typing(lv_obj_t *root, const char *placeholder, uint32_t max,
+                    lv_event_cb_t done, lv_event_cb_t cancel);
+/* A few words under the keyboard: what to do, or what went wrong. */
+lv_obj_t *ui_typing_note(lv_obj_t *root, const char *string, uint32_t color);

@@ -65,6 +65,7 @@ NVS, ESP-IDF's key-value store, in the `nvs` partition (24 KB, room for several 
 | Low Power Mode | `settings`/`low_power` (integer, 0 or 1) | 0 |
 | Volume, 0–100 % | `settings`/`volume` (integer) | 60 |
 | Muted | `settings`/`mute` (integer, 0 or 1) | 0 |
+| The watch's name | `settings`/`name` (string, up to 27 bytes) | `Solis` |
 | Wi-Fi on | `settings`/`wifi_on` (integer, 0 or 1) | 0 |
 | The saved networks, up to 10 | `settings`/`wifi_nets` (a blob; `wifi_ssid` and `wifi_pass` from older versions are moved into it) | none |
 

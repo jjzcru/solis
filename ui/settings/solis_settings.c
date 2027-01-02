@@ -6,6 +6,7 @@
 #include "lvgl.h"
 #include "solis_cities.h"
 #include "solis_log.h"
+#include "solis_name.h"
 #include "solis_platform.h"
 #include "solis_screen.h"
 #include "solis_store.h"
@@ -47,6 +48,7 @@ static bool airplane, airplane_wifi; /* and Wi-Fi was on before it */
 static bool light;
 static bool month_first;
 static char action[32];
+static char name[SOLIS_NAME_MAX + 1] = SOLIS_NAME_DEFAULT;
 static bool wifi_on;
 static int volume = SOLIS_SETTINGS_DEFAULT_VOLUME;
 static bool muted;
@@ -190,6 +192,12 @@ void solis_settings_apply(void)
                              sizeof action)) {
         snprintf(action, sizeof action, "none");
     }
+    char saved_name[sizeof name];
+    solis_name_clean(solis_store_get_str(SOLIS_SETTINGS_NS, "name", saved_name,
+                                         sizeof saved_name)
+                         ? saved_name
+                         : "",
+                     name);
     int32_t saved_low_power;
     low_power =
         solis_store_get_i32(SOLIS_SETTINGS_NS, "low_power", &saved_low_power) &&
@@ -634,6 +642,19 @@ void solis_settings_set_action(const char *id)
     }
 }
 
+const char *solis_settings_name(void)
+{
+    return name;
+}
+
+void solis_settings_set_name(const char *typed)
+{
+    solis_name_clean(typed, name);
+    if (!solis_store_set_str(SOLIS_SETTINGS_NS, "name", name)) {
+        SOLIS_LOGE(TAG, "couldn't save the name");
+    }
+}
+
 /* ---- Wi-Fi ---- */
 
 bool solis_settings_wifi_enabled(void)
@@ -982,7 +1003,7 @@ bool solis_settings_portal_start(void)
     if (!wifi_on) {
         solis_settings_set_wifi_enabled(true);
     }
-    if (!solis_platform_portal_start(&portal.info)) {
+    if (!solis_platform_portal_start(name, &portal.info)) {
         SOLIS_LOGE(TAG, "couldn't start the setup hotspot");
         return false;
     }

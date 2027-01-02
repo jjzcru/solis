@@ -6,6 +6,7 @@
 #include <time.h>
 
 #include "sim_platform.h"
+#include "solis_name.h"
 #include "solis_battery.h"
 #include "solis_chime.h"
 #include "solis_launcher.h"
@@ -1157,6 +1158,57 @@ int main(void)
     swipe_back();
     settle();
     CHECK(!solis_settings_portal());
+    /* It's called after the watch, whose name is typed in About. */
+    CHECK(strcmp(solis_settings_name(), "Solis") == 0);
+    solis_launcher_close_all();
+    settle();
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("General"));
+    settle();
+    CHECK(tap_text("About"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Solis"));
+    CHECK(tap_text("Name"));
+    settle();
+    lv_obj_t *typed = find_class(lv_screen_active(), &lv_textarea_class);
+    lv_obj_t *name_keys = find_class(lv_screen_active(), &lv_keyboard_class);
+    CHECK(typed && name_keys);
+    CHECK(strcmp(lv_textarea_get_text(typed), "Solis") == 0);
+    CHECK(!lv_textarea_get_password_mode(typed));
+    /* The keyboard key, and going back, leave it as it was. */
+    lv_textarea_set_text(typed, "Nobody");
+    lv_obj_send_event(name_keys, LV_EVENT_CANCEL, NULL);
+    settle();
+    CHECK(has_label(lv_screen_active(), "Solis"));
+    CHECK(strcmp(solis_settings_name(), "Solis") == 0);
+    CHECK(tap_text("Name"));
+    settle();
+    typed = find_class(lv_screen_active(), &lv_textarea_class);
+    name_keys = find_class(lv_screen_active(), &lv_keyboard_class);
+    lv_textarea_set_text(typed, "");
+    lv_textarea_add_text(typed, "The longest name there can be, and more");
+    CHECK(strlen(lv_textarea_get_text(typed)) == SOLIS_NAME_MAX);
+    lv_textarea_set_text(typed, " Ana's watch ");
+    lv_obj_send_event(name_keys, LV_EVENT_READY, NULL);
+    settle();
+    CHECK(has_label(lv_screen_active(), "Ana's watch"));
+    solis_ui_deinit();
+    solis_ui_init();
+    settle();
+    CHECK(strcmp(solis_settings_name(), "Ana's watch") == 0);
+    run_ms(3000); /* Wi-Fi joins again */
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("Wi-Fi"));
+    settle();
+    CHECK(tap_text("Set up from phone"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "Ana's watch-SIM"));
+    swipe_back();
+    settle();
+    solis_settings_set_name("");
+    CHECK(strcmp(solis_settings_name(), "Solis") == 0);
     /* ...so does the app going to the background... */
     CHECK(tap_text("Set up from phone"));
     settle();
