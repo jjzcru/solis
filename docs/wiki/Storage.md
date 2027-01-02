@@ -58,7 +58,8 @@ NVS, ESP-IDF's key-value store, in the `nvs` partition (24 KB, room for several 
 | 24-hour time | `settings`/`h24` (integer, 0 or 1) | 1 |
 | Month before the day in dates | `settings`/`month_first` (integer, 0 or 1) | 0 |
 | Airplane Mode, and whether Wi-Fi comes back after it | `settings`/`airplane`, `settings`/`air_wifi` (integers, 0 or 1) | 0 |
-| Light appearance | `settings`/`light` (integer, 0 or 1) | 0 |
+| Light appearance | `settings`/`light` (integer, 0 or 1); in Automatic, the last one shown | 0 |
+| Automatic appearance, and when it's light: from × 1440 + to, in minutes since midnight | `settings`/`light_auto` (integer, 0 or 1), `settings`/`light_times` (integer) | 0, 7:00 to 19:00 |
 | What holding BOOT does: `none`, `mute`, `dnd`, `low_power`, `airplane`, or `app:` and an app's id | `settings`/`action` (string) | `none` |
 | Screen timeout, seconds (0 never) | `settings`/`timeout` (integer) | 30 |
 | Raise to wake | `settings`/`raise` (integer, 0 or 1) | 1 |
@@ -72,7 +73,7 @@ NVS, ESP-IDF's key-value store, in the `nvs` partition (24 KB, room for several 
 | Do Not Disturb, turned on by hand | `settings`/`dnd` (integer, 0 or 1) | 0 |
 | Do Not Disturb every day, and when: from × 1440 + to, in minutes since midnight | `settings`/`dnd_daily` (integer, 0 or 1), `settings`/`dnd_times` (integer) | 0, 22:00 to 07:00 |
 | Wi-Fi on | `settings`/`wifi_on` (integer, 0 or 1) | 0 |
-| The saved networks, up to 10 | `settings`/`wifi_nets` (a blob; `wifi_ssid` and `wifi_pass` from older versions are moved into it) | none |
+| The saved networks, up to 10 | `settings`/`wifi_nets` (a blob, [`solis_networks.h`](Wi-Fi-and-Sound.md#moving-between-networks): version 1, as in 1.2.0, or 2 once a network's Auto-join is off; `wifi_ssid` and `wifi_pass` from older versions are moved into it) | none |
 
 `solis_settings_apply()` loads and applies them at startup, from `solis_ui_init()`, before anything is drawn. `solis_settings_set_brightness(percent, save)` applies at once and saves only when asked: the Display page's slider applies while dragging and saves on release. `solis_settings_set_time_zone(index)` picks from `solis_time_zones[]` (ESP-Brookesia's list plus London, US Central and Panama) and saves; `solis_settings_set_city(name)` takes any city in `solis_cities.h`. Volume works like brightness; muting keeps the volume to come back to.
 

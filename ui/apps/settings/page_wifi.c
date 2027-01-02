@@ -89,6 +89,11 @@ static void on_forget_saved(lv_event_t *e)
     settings_show(&settings_wifi_saved_page);
 }
 
+static void on_auto_join(lv_event_t *e)
+{
+    solis_settings_wifi_set_auto_join(saved_shown, ui_switched_on(e));
+}
+
 static void on_disconnect(lv_event_t *e)
 {
     (void)e;
@@ -205,7 +210,8 @@ static void build_saved(lv_obj_t *column)
         ui_row(c, NULL, 0, "No saved networks", NULL, false);
     }
     ui_note(column, "When a network is out of range, the watch joins the "
-                 "strongest of these by itself.");
+                 "strongest of these by itself, unless its Auto-join "
+                 "is off.");
 }
 
 static void build_network(lv_obj_t *column)
@@ -220,6 +226,10 @@ static void build_network(lv_obj_t *column)
             in_range(saved_shown) ? "In range" : "Not in range", false);
         ui_action_row(c, "Join", ACCENT_COLOR, on_join_saved);
     }
+    ui_switch_row(ui_card(column), NULL, 0, "Auto-join",
+                  solis_settings_wifi_auto_join(saved_shown), on_auto_join);
+    ui_note(column, "Off, the watch doesn't join this network by itself: only "
+                    "when you choose it.");
     ui_action_row(ui_card(column), "Forget this network", DANGER_COLOR,
                on_forget_saved);
 }

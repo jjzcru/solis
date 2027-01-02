@@ -7,6 +7,7 @@ set(SOLIS_UI_SRCS
     launcher/launcher_gesture.c
     settings/solis_settings.c
     settings/solis_cities.c
+    settings/solis_networks.c
     settings/solis_name.c
     settings/solis_schedule.c
     settings/solis_dnd.c

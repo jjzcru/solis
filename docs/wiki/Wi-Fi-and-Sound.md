@@ -13,6 +13,7 @@ The watch joins one network at a time, as a station, and remembers the **network
 | An open network | Joins straight away |
 | Signal | The strength of the network in use, in words, dBm and a bar, kept up to date |
 | Saved networks | Every network remembered, and which are in range; each can be joined or forgotten |
+| Auto-join | On each saved network's page, on at first. Off, the watch never joins that one by itself; choosing it still works |
 | Disconnect | Leaves the network and keeps it saved; the watch stays off Wi-Fi until you join one |
 | Forget this network | Erases it; if it's in use, the watch leaves it and looks for another saved one |
 | Set up from phone | The setup hotspot, below |
@@ -37,6 +38,10 @@ As on an iPhone, the watch remembers the networks it has joined (up to 10; then 
 3. With none in range it searches again after 15 seconds, then twice as long each time, up to every 2 minutes. Turning the screen on searches at once.
 
 It stays on a network that works, even if a stronger saved one is near. Networks are recognised by name (SSID); an open network that has the name of a saved one with a password is left alone, as it may be an impostor. It doesn't look after Disconnect, while the setup hotspot is open, or for 5 seconds after a join you asked for fails, so there's time to correct the password.
+
+A network whose **Auto-join** is off is left out of all of this, even as the last one used: it's joined only by tapping it. While it's in use the watch stays on it, and if the connection drops for a moment the join's own retries still bring it back; once they give up, it isn't tried again. Turning the switch on while not connected searches at once. With Auto-join off for every network, the watch doesn't search at all.
+
+The list and how it's stored are in `ui/settings/solis_networks.c`. What 1.2.0 stored loads with Auto-join on for all. The new format is written only once a switch is off: until then, going back to 1.2.0 finds its networks; after, it finds none and they have to be joined again.
 
 `look_tick` in `ui/settings/solis_settings.c` does this. In tests, `sim_wifi_network()` takes a network out of range and `sim_wifi_signal()` changes its strength.
 

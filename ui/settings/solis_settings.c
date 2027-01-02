@@ -48,6 +48,9 @@ static bool time_auto = true;
 static bool hours_24 = true;
 static bool airplane, airplane_wifi; /* and Wi-Fi was on before it */
 static bool light;
+#define LIGHT_TIMES ((solis_schedule_t){7 * 60, 19 * 60})
+static bool light_auto;
+static solis_schedule_t light_times = LIGHT_TIMES;
 static bool month_first;
 static char action[32];
 static char name[SOLIS_NAME_MAX + 1] = SOLIS_NAME_DEFAULT;
@@ -107,15 +110,8 @@ static struct {
 } pending;
 static lv_timer_t *pending_timer;
 
-/* The saved networks, as stored: the last one used first. */
-#define NETWORKS_VERSION 1
-static struct {
-    uint8_t version, count;
-    struct {
-        char ssid[SOLIS_WIFI_SSID_MAX + 1];
-        char password[SOLIS_WIFI_PASSWORD_MAX + 1]; /* "" for an open one */
-    } list[SOLIS_WIFI_SAVED_MAX];
-} networks;
+/* The saved networks: the last one used first. */
+static solis_networks_t networks;
 static void load_networks(void);
 
 /* Looking for a saved network; runs while Wi-Fi is on. */
@@ -192,6 +188,10 @@ static void load(void)
     airplane = load_flag("airplane", false);
     airplane_wifi = load_flag("air_wifi", false);
     light = load_flag("light", false);
+    light_auto = load_flag("light_auto", false);
+    int32_t times = -1;
+    solis_store_get_i32(SOLIS_SETTINGS_NS, "light_times", &times);
+    light_times = solis_schedule_unpack(times, LIGHT_TIMES);
     month_first = load_flag("month_first", false);
     if (!solis_store_get_str(SOLIS_SETTINGS_NS, "action", action,
                              sizeof action)) {
@@ -695,10 +695,58 @@ bool solis_settings_light(void)
     return light;
 }
 
+static void show_light(bool on)
+{
+    if (on != light) {
+        light = on;
+        save_flag("light", on); /* so a restart without the time keeps it */
+    }
+}
+
 void solis_settings_set_light(bool on)
 {
-    light = on;
-    save_flag("light", on);
+    if (light_auto) {
+        light_auto = false;
+        save_flag("light_auto", false);
+    }
+    show_light(on);
+}
+
+bool solis_settings_light_auto(void)
+{
+    return light_auto;
+}
+
+void solis_settings_set_light_auto(void)
+{
+    light_auto = true;
+    save_flag("light_auto", true);
+    solis_settings_refresh_light();
+}
+
+solis_schedule_t solis_settings_light_times(void)
+{
+    return light_times;
+}
+
+void solis_settings_set_light_times(solis_schedule_t times)
+{
+    light_times = times;
+    if (!solis_store_set_i32(SOLIS_SETTINGS_NS, "light_times",
+                             solis_schedule_pack(times))) {
+        SOLIS_LOGE(TAG, "couldn't save the light appearance's times");
+    }
+    solis_settings_refresh_light();
+}
+
+void solis_settings_refresh_light(void)
+{
+    solis_status_t status;
+    solis_platform_status(&status);
+    if (light_auto && status.time_valid) {
+        show_light(solis_schedule_covers(light_times,
+                                         status.hour * 60 + status.minute));
+    }
 }
 
 bool solis_settings_month_first(void)
@@ -747,50 +795,34 @@ bool solis_settings_wifi_enabled(void)
 
 static void save_networks(void)
 {
-    if (!solis_store_set_blob(SOLIS_SETTINGS_NS, "wifi_nets", &networks,
-                              sizeof networks)) {
+    static unsigned char stored[SOLIS_NETWORKS_STORED_MAX];
+    size_t size = solis_networks_store(&networks, stored);
+    if (!solis_store_set_blob(SOLIS_SETTINGS_NS, "wifi_nets", stored, size)) {
         SOLIS_LOGE(TAG, "couldn't save the networks");
     }
+    memset(stored, 0, sizeof stored); /* it has the passwords */
 }
 
 /* Puts a network first: it's the last one used. */
 static void remember(const char *ssid, const char *password)
 {
-    if (networks.count && strcmp(networks.list[0].ssid, ssid) == 0 &&
-        strcmp(networks.list[0].password, password) == 0) {
-        return; /* as it was: spare the flash */
+    if (solis_networks_remember(&networks, ssid, password)) {
+        save_networks(); /* otherwise spare the flash */
     }
-    int at = 0;
-    while (at < networks.count && strcmp(networks.list[at].ssid, ssid) != 0) {
-        at++;
-    }
-    if (at == networks.count) { /* new */
-        if (networks.count < SOLIS_WIFI_SAVED_MAX) {
-            networks.count++;
-        } else {
-            at--; /* over the oldest */
-        }
-    }
-    memmove(&networks.list[1], &networks.list[0],
-            (size_t)at * sizeof networks.list[0]);
-    memset(&networks.list[0], 0, sizeof networks.list[0]);
-    snprintf(networks.list[0].ssid, sizeof networks.list[0].ssid, "%s", ssid);
-    snprintf(networks.list[0].password, sizeof networks.list[0].password, "%s",
-             password);
-    save_networks();
 }
 
 static void load_networks(void)
 {
-    size_t size = sizeof networks;
-    if (solis_store_get_blob(SOLIS_SETTINGS_NS, "wifi_nets", &networks,
-                             &size) &&
-        size == sizeof networks && networks.version == NETWORKS_VERSION &&
-        networks.count <= SOLIS_WIFI_SAVED_MAX) {
+    static unsigned char stored[SOLIS_NETWORKS_STORED_MAX];
+    size_t size = sizeof stored;
+    bool loaded =
+        solis_store_get_blob(SOLIS_SETTINGS_NS, "wifi_nets", stored, &size) &&
+        solis_networks_load(stored, size, &networks);
+    memset(stored, 0, sizeof stored);
+    if (loaded) {
         return;
     }
     memset(&networks, 0, sizeof networks);
-    networks.version = NETWORKS_VERSION;
     /* Before there were several, the one network was two strings. */
     char ssid[SOLIS_WIFI_SSID_MAX + 1], password[SOLIS_WIFI_PASSWORD_MAX + 1];
     if (solis_store_get_str(SOLIS_SETTINGS_NS, "wifi_ssid", ssid,
@@ -808,12 +840,7 @@ static void load_networks(void)
 
 static int find_network(const char *ssid)
 {
-    for (int i = 0; i < networks.count; i++) {
-        if (strcmp(networks.list[i].ssid, ssid) == 0) {
-            return i;
-        }
-    }
-    return -1;
+    return solis_networks_find(&networks, ssid);
 }
 
 int solis_settings_wifi_saved_count(void)
@@ -848,7 +875,7 @@ static void join_best(void)
     for (int i = 0; i < count; i++) {
         int known = find_network(found[i].ssid);
         /* An open network that took a saved one's name isn't that one. */
-        if (known < 0 || look.tried[known] ||
+        if (known < 0 || networks.list[known].by_hand || look.tried[known] ||
             found[i].secure != (networks.list[known].password[0] != '\0')) {
             continue;
         }
@@ -880,7 +907,7 @@ static void look_tick(lv_timer_t *timer)
     if (state == SOLIS_WIFI_CONNECTING || portal.running) {
         return;
     }
-    if (!networks.count) {
+    if (solis_networks_first(&networks) < 0) { /* none it may join */
         look.step = LOOK_NO;
         return;
     }
@@ -918,15 +945,17 @@ static void look_tick(lv_timer_t *timer)
     }
 }
 
-/* Straight to the last network used: usually it's there. */
+/* Straight to the last network used, of those it may join by itself: usually
+ * it's there. */
 static void start_looking(void)
 {
     look.step = LOOK_NO;
     look.asked = false;
     look.delay = SOLIS_WIFI_RETRY_MIN_MS;
     look.lit = solis_screen_is_on();
-    if (networks.count) {
-        join_network(networks.list[0].ssid, NULL);
+    int first = solis_networks_first(&networks);
+    if (first >= 0) {
+        join_network(networks.list[first].ssid, NULL);
     }
     if (!look.timer) {
         look.timer = lv_timer_create(look_tick, 250, NULL);
@@ -1018,10 +1047,7 @@ void solis_settings_wifi_forget(const char *ssid)
     /* `ssid` may be in the list itself. */
     char name[SOLIS_WIFI_SSID_MAX + 1], current[SOLIS_WIFI_SSID_MAX + 1] = "";
     snprintf(name, sizeof name, "%s", ssid);
-    networks.count--;
-    memmove(&networks.list[at], &networks.list[at + 1],
-            (size_t)(networks.count - at) * sizeof networks.list[0]);
-    memset(&networks.list[networks.count], 0, sizeof networks.list[0]);
+    solis_networks_forget(&networks, at);
     save_networks();
     SOLIS_LOGI(TAG, "forgot %s", name);
     solis_wifi_state_t state =
@@ -1030,8 +1056,41 @@ void solis_settings_wifi_forget(const char *ssid)
     if (leaving) {
         solis_settings_wifi_disconnect();
     }
-    if (networks.count && (leaving || solis_settings_wifi_looking())) {
+    if (solis_networks_first(&networks) >= 0 &&
+        (leaving || solis_settings_wifi_looking())) {
         search(); /* the order changed, too */
+    }
+}
+
+bool solis_settings_wifi_auto_join(const char *ssid)
+{
+    int at = find_network(ssid);
+    return at >= 0 && !networks.list[at].by_hand;
+}
+
+void solis_settings_wifi_set_auto_join(const char *ssid, bool on)
+{
+    int at = find_network(ssid);
+    if (at < 0 || networks.list[at].by_hand == !on) {
+        return;
+    }
+    networks.list[at].by_hand = !on;
+    save_networks();
+    SOLIS_LOGI(TAG, "%s is joined %s", networks.list[at].ssid,
+               on ? "by itself" : "by hand");
+    char current[SOLIS_WIFI_SSID_MAX + 1] = "";
+    solis_wifi_state_t state =
+        solis_platform_wifi_state(current, sizeof current);
+    if (on) {
+        if (state == SOLIS_WIFI_IDLE || state == SOLIS_WIFI_FAILED) {
+            search(); /* it may be in range */
+        }
+    } else if (state == SOLIS_WIFI_CONNECTING && !look.asked &&
+               strcmp(current, networks.list[at].ssid) == 0) {
+        solis_settings_wifi_disconnect(); /* the watch was joining it */
+        if (solis_networks_first(&networks) >= 0) {
+            search();
+        }
     }
 }
 
@@ -1042,7 +1101,6 @@ bool solis_settings_wifi_forget_all(void)
         return false;
     }
     memset(&networks, 0, sizeof networks);
-    networks.version = NETWORKS_VERSION;
     memset(&pending, 0, sizeof pending); /* a join under way isn't saved */
     solis_settings_wifi_disconnect();
     SOLIS_LOGI(TAG, "forgot every network");

@@ -118,6 +118,7 @@ static void remove_task(size_t index, bool delete_screen)
 static void refresh_status(lv_timer_t *t)
 {
     (void)t;
+    solis_settings_refresh_light();
     launcher_home_refresh_status();
 }
 

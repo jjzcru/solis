@@ -23,6 +23,8 @@
  *   airplane     0 or 1                  "settings"/"airplane"
  *                and Wi-Fi comes back after it   "settings"/"air_wifi"
  *   light        0 or 1                  "settings"/"light"
+ *   by the hour  0 or 1                  "settings"/"light_auto"
+ *   light times  solis_schedule.h        "settings"/"light_times"
  *   month first  0 or 1                  "settings"/"month_first"
  *   action       solis_action.h          "settings"/"action"
  *   name         solis_name.h            "settings"/"name"
@@ -35,6 +37,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "solis_networks.h"
 #include "solis_platform.h"
 #include "solis_schedule.h"
 
@@ -169,7 +172,16 @@ void solis_settings_set_airplane(bool on);
 
 /* A light appearance for the launcher and Settings; dark by default. */
 bool solis_settings_light(void);
-void solis_settings_set_light(bool on);
+void solis_settings_set_light(bool on); /* by hand: no longer automatic */
+/* Automatic: light during a part of every day, 7:00 to 19:00 at first, and dark
+ * the rest. Until the clock is set, whichever it was stays. */
+bool solis_settings_light_auto(void);
+void solis_settings_set_light_auto(void);
+solis_schedule_t solis_settings_light_times(void);
+void solis_settings_set_light_times(solis_schedule_t times);
+/* Changes it if it's time to. The launcher calls this every second, before
+ * repainting, so a page is never built half in each. */
+void solis_settings_refresh_light(void);
 
 /* "Dec 31" rather than "31 Dec". Off by default. */
 bool solis_settings_month_first(void);
@@ -187,13 +199,14 @@ void solis_settings_set_name(const char *typed);
 /* Wi-Fi. Networks are remembered once joining them works, up to
  * SOLIS_WIFI_SAVED_MAX; then the one unused for longest makes room.
  *
+ * All of this leaves out the ones whose auto-join is off.
+ *
  * Turning Wi-Fi on (here or at startup) joins the last one used. When that
  * fails, or a connection is lost and doesn't come back, the watch searches and
  * joins the strongest saved network in range, then the next if that fails. With
  * none, it searches again after SOLIS_WIFI_RETRY_MIN_MS, then after twice as
  * long each time, up to SOLIS_WIFI_RETRY_MAX_MS, and at once when the screen
  * turns on. Not after Disconnect, nor while the setup hotspot is open. */
-#define SOLIS_WIFI_SAVED_MAX 10
 #define SOLIS_WIFI_RETRY_MIN_MS 15000
 #define SOLIS_WIFI_RETRY_MAX_MS (2 * 60 * 1000)
 /* After a join the user asked for fails: time to correct the password. */
@@ -214,6 +227,11 @@ void solis_settings_wifi_disconnect(void);
 /* Erases a saved network. If it's in use, the watch leaves it and looks for
  * another one. */
 void solis_settings_wifi_forget(const char *ssid);
+/* Whether the watch may join a saved network by itself: true until turned off.
+ * Turned off, joining it still works when asked to, and stays. Turned on while
+ * not connected, the watch searches at once. */
+bool solis_settings_wifi_auto_join(const char *ssid);
+void solis_settings_wifi_set_auto_join(const char *ssid, bool on);
 /* Whether it's looking for a saved network by itself. */
 bool solis_settings_wifi_looking(void);
 

@@ -1038,6 +1038,68 @@ int main(void)
     solis_settings_wifi_join("Solis Home", NULL);
     run_ms(2000);
 
+    /* Auto-join off: never by itself, not even the last one used... */
+    CHECK(solis_settings_wifi_auto_join("Solis Home") &&
+          solis_settings_wifi_auto_join("Cafe Libre"));
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("Wi-Fi"));
+    settle();
+    CHECK(tap_text("Saved networks"));
+    settle();
+    CHECK(tap_text("Solis Home"));
+    settle();
+    CHECK(flip_switch("Auto-join", 0));
+    CHECK(!solis_settings_wifi_auto_join("Solis Home"));
+    CHECK(connected_to("Solis Home")); /* it stays on it */
+    solis_settings_set_wifi_enabled(false);
+    solis_settings_set_wifi_enabled(true);
+    run_ms(2000);
+    CHECK(connected_to("Cafe Libre"));
+    /* ...nor searching, though it's the strongest in range... */
+    sim_wifi_network("Cafe Libre", false);
+    run_ms(SOLIS_WIFI_RETRY_MAX_MS + 5000);
+    CHECK(!connected_to("Solis Home") && solis_settings_wifi_looking());
+    /* ...but tapping it works, and it's still off afterwards. */
+    CHECK(tap_text("Join"));
+    run_ms(2000);
+    CHECK(connected_to("Solis Home"));
+    CHECK(strcmp(solis_settings_wifi_saved(0), "Solis Home") == 0);
+    CHECK(!solis_settings_wifi_auto_join("Solis Home"));
+    /* It's lost: with no other, the watch stops looking. */
+    solis_settings_wifi_set_auto_join("Cafe Libre", false);
+    sim_wifi_network("Solis Home", false);
+    run_ms(4000);
+    sim_wifi_network("Solis Home", true);
+    sim_wifi_network("Cafe Libre", true);
+    run_ms(SOLIS_WIFI_RETRY_MAX_MS + 5000);
+    CHECK(!connected_to("Solis Home") && !connected_to("Cafe Libre"));
+    CHECK(!solis_settings_wifi_looking());
+    /* Kept over a restart, which joins nothing. */
+    solis_ui_deinit();
+    solis_platform_wifi_enable(false);
+    solis_ui_init();
+    run_ms(SOLIS_WIFI_RETRY_MAX_MS);
+    CHECK(solis_settings_wifi_saved_count() == 2);
+    CHECK(!solis_settings_wifi_auto_join("Solis Home") &&
+          !solis_settings_wifi_auto_join("Cafe Libre"));
+    CHECK(solis_platform_wifi_state(NULL, 0) == SOLIS_WIFI_IDLE);
+    /* Turned on again, it's looked for at once; off while being joined, it's
+     * left. */
+    solis_settings_wifi_set_auto_join("Solis Home", true);
+    for (int i = 0; i < 100 && solis_platform_wifi_state(NULL, 0) !=
+                                   SOLIS_WIFI_CONNECTING; i++) {
+        run_ms(50);
+    }
+    CHECK(solis_platform_wifi_state(NULL, 0) == SOLIS_WIFI_CONNECTING);
+    solis_settings_wifi_set_auto_join("Solis Home", false);
+    run_ms(5000);
+    CHECK(solis_platform_wifi_state(NULL, 0) == SOLIS_WIFI_IDLE);
+    solis_settings_wifi_set_auto_join("Cafe Libre", true);
+    solis_settings_wifi_set_auto_join("Solis Home", true);
+    run_ms(5000);
+    CHECK(connected_to("Solis Home"));
+
     /* The Wi-Fi page: the signal follows the network without a redraw. */
     solis_launcher_open(&settings_app);
     settle();
@@ -2091,6 +2153,88 @@ int main(void)
     run_ms(1500);
     CHECK(lv_color_eq(lv_obj_get_style_bg_color(lv_screen_active(), 0),
                       dark_bg));
+    /* Automatic: light from 7:00 to 19:00, until told otherwise. */
+    size_t zone_before = solis_settings_time_zone();
+    bool hours_before = solis_settings_24_hour();
+    solis_settings_set_24_hour(true);
+    solis_settings_set_time_zone(0); /* UTC */
+    const int64_t midnight = 1798675200; /* 2026-12-31 */
+    solis_platform_set_clock(midnight + 12 * 3600);
+    CHECK(!solis_settings_light_auto());
+    solis_launcher_close_all();
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(tap_text("Appearance"));
+    settle();
+    CHECK(!has_label(lv_screen_active(), "Light from"));
+    CHECK(tap_text("Automatic"));
+    settle();
+    CHECK(solis_settings_light_auto() && solis_settings_light());
+    CHECK(has_label(lv_screen_active(), "Light from") &&
+          has_label(lv_screen_active(), "07:00") &&
+          has_label(lv_screen_active(), "19:00"));
+    CHECK(lv_obj_get_style_bg_color(lv_screen_active(), 0).red > 200);
+    /* It changes by itself, on a page that's open... */
+    solis_platform_set_clock(midnight + 19 * 3600 - 30);
+    run_ms(1500);
+    CHECK(solis_settings_light());
+    solis_platform_set_clock(midnight + 19 * 3600);
+    run_ms(1500);
+    CHECK(!solis_settings_light());
+    CHECK(lv_color_eq(lv_obj_get_style_bg_color(lv_screen_active(), 0),
+                      dark_bg));
+    /* ...though not under a wheel being turned. */
+    CHECK(tap_text("Dark from"));
+    settle();
+    lv_obj_t *dark_hour = find_class(lv_screen_active(), &lv_roller_class);
+    CHECK(dark_hour && lv_roller_get_selected(dark_hour) == 19);
+    lv_roller_set_selected(dark_hour, 20, LV_ANIM_OFF);
+    solis_platform_set_clock(midnight + 12 * 3600);
+    run_ms(1500);
+    CHECK(solis_settings_light());
+    CHECK(find_class(lv_screen_active(), &lv_roller_class) == dark_hour);
+    CHECK(tap_text("Set"));
+    settle();
+    CHECK(has_label(lv_screen_active(), "20:00"));
+    CHECK(lv_obj_get_style_bg_color(lv_screen_active(), 0).red > 200);
+    /* And at home. */
+    solis_launcher_home();
+    solis_platform_set_clock(midnight + 20 * 3600);
+    run_ms(1500);
+    CHECK(lv_color_eq(lv_obj_get_style_bg_color(lv_screen_active(), 0),
+                      dark_bg));
+    /* Without the time, whichever it was stays, after a restart too. */
+    solis_platform_set_clock(midnight + 12 * 3600);
+    run_ms(1500);
+    CHECK(solis_settings_light());
+    sim_clock(0, false);
+    solis_ui_deinit();
+    solis_ui_init();
+    run_ms(2500);
+    CHECK(solis_settings_light() && solis_settings_light_auto());
+    CHECK(solis_settings_light_times().to == 20 * 60);
+    solis_launcher_open(&settings_app);
+    settle();
+    CHECK(has_label(lv_screen_active(), "Automatic"));
+    CHECK(tap_text("Appearance"));
+    settle();
+    CHECK(has_label(lv_screen_active(),
+                    "The clock isn't set, so it stays as it is. Set it in "
+                    "General, Date & Time, or connect to Wi-Fi."));
+    sim_clock(0, true);
+    /* By hand again, it stays. */
+    solis_platform_set_clock(midnight + 12 * 3600);
+    run_ms(1500); /* the note goes */
+    CHECK(tap_text("Dark"));
+    run_ms(1500);
+    CHECK(!solis_settings_light() && !solis_settings_light_auto());
+    solis_ui_deinit();
+    solis_ui_init();
+    run_ms(1500);
+    CHECK(!solis_settings_light() && !solis_settings_light_auto());
+    solis_settings_set_time_zone(zone_before);
+    solis_settings_set_24_hour(hours_before);
+    run_ms(SOLIS_UPDATES_KEEP_MS + 1500); /* this start's, checked below */
     solis_launcher_close_all();
     solis_launcher_open(&settings_app);
     settle();
